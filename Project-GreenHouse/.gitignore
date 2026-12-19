@@ -1,0 +1,39 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.pio/
+
+# OS and editor files
+.DS_Store
+._*
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Logs and tool reports made by a run (research logs under plan/research/ are kept on purpose)
+npm-debug.log*
+semgrep-results.json
+axe-results.json
+lighthouse-*.json
+.impeccable/hook.cache.json
+
+# Secrets and key material: never committed
+.env
+.env.*
+!.env.example
+**/secrets.h
+*.key
+*.pem
+*.p12
+BE/broker/certs/
+BE/broker/secrets/
+
+# Runtime data: the database, its backups and the broker's store
+DB/data/
+*.db
+*.db-wal
+*.db-shm
+BE/broker/data/

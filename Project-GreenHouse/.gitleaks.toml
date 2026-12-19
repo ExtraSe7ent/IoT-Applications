@@ -1,0 +1,13 @@
+# Secrets scan for New/. Extends gitleaks' default rules.
+# Only folders that hold real key material and are listed in .gitignore are skipped:
+# the rule is "no secrets in anything that can be committed".
+[extend]
+useDefault = true
+
+[allowlist]
+description = "git-ignored secret stores and installed packages"
+paths = [
+  '''^BE/broker/certs/''',
+  '''^BE/broker/secrets/''',
+  '''(^|/)node_modules/''',
+]
