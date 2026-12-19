@@ -1,0 +1,482 @@
+{
+  "valid": {
+    "live": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": 1042,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": 27.5,
+        "humidity": 61.0,
+        "error": null,
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    },
+    "sensor-error": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": 1042,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": null,
+        "humidity": null,
+        "error": "SENSOR_ERROR",
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    },
+    "out-of-range-keeps-value": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": 1042,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": 72.0,
+        "humidity": 61.0,
+        "error": "OUT_OF_RANGE",
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    },
+    "unknown-field-ignored": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": 1042,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": 27.5,
+        "humidity": 61.0,
+        "error": null,
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": [],
+      "future": "x"
+    },
+    "replay": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": 4,
+      "ageMs": 40000,
+      "replay": true,
+      "sensor": {
+        "temperature": 28.0,
+        "humidity": 60.0,
+        "error": null
+      }
+    }
+  },
+  "invalid": {
+    "missing-seq": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": 27.5,
+        "humidity": 61.0,
+        "error": null,
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    },
+    "missing-boot-id": {
+      "v": 1,
+      "seq": 1042,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": 27.5,
+        "humidity": 61.0,
+        "error": null,
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    },
+    "missing-sensor": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": 1042,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    },
+    "temperature-as-text": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": 1042,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": "27.5",
+        "humidity": 61.0,
+        "error": null,
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    },
+    "live-without-actuators": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": 1042,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": 27.5,
+        "humidity": 61.0,
+        "error": null,
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    },
+    "negative-seq": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "seq": -1,
+      "ageMs": 120,
+      "uptimeMs": 5200123,
+      "reportPeriodS": 5,
+      "rssi": -61,
+      "sensor": {
+        "temperature": 27.5,
+        "humidity": 61.0,
+        "error": null,
+        "sampleAgeMs": 800,
+        "rain": null
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      },
+      "settings": {
+        "runLimitS": 15,
+        "cooldownS": 10,
+        "pumpMinPower": 60,
+        "chimesEnabled": true
+      },
+      "buffer": {
+        "pending": 0,
+        "dropped": 0
+      },
+      "diag": {
+        "maxLoopMs": 12,
+        "freeHeap": 152340
+      },
+      "alerts": []
+    }
+  }
+}

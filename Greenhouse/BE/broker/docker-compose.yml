@@ -1,0 +1,24 @@
+name: greenhouse-new
+
+services:
+  broker:
+    image: eclipse-mosquitto:2.0.22
+    container_name: gh-new-broker
+    restart: unless-stopped
+    user: "1883:1883"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    ports:
+      - "8883:8883"
+    volumes:
+      - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./config/acl:/mosquitto/config/acl:ro
+      - ./secrets/passwd:/mosquitto/config/passwd:ro
+      - ./certs/ca.crt:/mosquitto/certs/ca.crt:ro
+      - ./certs/server.crt:/mosquitto/certs/server.crt:ro
+      - ./certs/server.key:/mosquitto/certs/server.key:ro
+      - ./data:/mosquitto/data

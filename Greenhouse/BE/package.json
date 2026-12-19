@@ -1,0 +1,30 @@
+{
+  "name": "@greenhouse/be",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "user:create": "node src/create-user.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --dir test --coverage",
+    "test:broker": "vitest run broker/test"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.5",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/static": "11.0.0",
+    "@fastify/websocket": "11.3.8",
+    "@greenhouse/contract": "*",
+    "fastify": "5.12.9",
+    "mqtt": "5.17.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/ws": "8.18.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

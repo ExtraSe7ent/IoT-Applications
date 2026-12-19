@@ -1,0 +1,41 @@
+{
+  "valid": {
+    "run-limit": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "level": "WARN",
+      "code": "PUMP_RUN_LIMIT",
+      "message": "pump stopped after 15 s",
+      "actuator": "pump",
+      "ageMs": 0,
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      }
+    }
+  },
+  "invalid": {
+    "bad-level": {
+      "v": 1,
+      "bootId": "a1b2c3d4",
+      "level": "LOUD",
+      "code": "BOOT",
+      "message": "",
+      "ageMs": 0
+    }
+  }
+}

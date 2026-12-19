@@ -1,0 +1,73 @@
+# 2026-12-19 · P0 serial log, ESP32 diagnostic firmware (firmware/esp32-diag), 115200 baud
+# Port /dev/cu.usbserial-0001. Serial opened with DTR/RTS low (no reset) except right after uploads.
+# Commands typed by the host are prefixed ">>". Observations by the owner are in [owner] lines.
+# The Uno was never written.
+
+## 1. Board still running the diagnostic firmware from 2026-12-18 (no reflash)
+>> help
+[diag] ready. Everything is off.
+[?] commands: m1|m2|l13|l12 <power%> <seconds>, buzz, uno, stop
+>> uno
+[uno] raw t=236 h=500 -> 23.6 C, 50.0 %
+
+## 2. Ceiling light port: 1 beep -> J11 (GPIO13), 2 beeps -> J13 (GPIO12)
+>> buzz
+[buzz] done
+>> l13 100 5
+[start] light J11 (GPIO13) power 100% for 5 s
+[stop] light J11 (GPIO13) off after 5000 ms
+>> buzz
+[buzz] done
+>> buzz
+[buzz] done
+>> l12 100 5
+[start] light J13 (GPIO12) power 100% for 5 s
+[stop] light J13 (GPIO12) off after 5000 ms
+>> stop
+## repeat of the 2-beep step, longer
+>> buzz
+[buzz] done
+>> buzz
+[buzz] done
+>> l12 100 8
+[start] light J13 (GPIO12) power 100% for 8 s
+[stop] light J13 (GPIO12) off after 8000 ms
+>> stop
+[owner] the ceiling light came on after the two beeps.
+
+## 3. Rain over I2C (diagnostic firmware reflashed with the new `uno8` command)
+[owner] rain plate wetted just before the read.
+[diag] ready. Everything is off.
+>> uno8
+[uno8] got 8 bytes: 00 EB 01 F4 00 CE FF FF
+>> uno
+[uno] raw t=235 h=500 -> 23.5 C, 50.0 %
+>> uno8
+[uno8] got 8 bytes: 00 EB 01 F4 00 CE FF FF
+>> uno8
+[uno8] got 8 bytes: 00 EB 01 F4 00 CF FF FF
+>> uno8
+[uno8] got 8 bytes: 00 EB 01 F4 00 D0 FF FF
+>> uno
+[uno] raw t=235 h=500 -> 23.5 C, 50.0 %
+## some minutes later, plate dry
+>> uno8
+[uno8] got 8 bytes: 00 EA 01 F4 03 FA FF FF
+>> uno8
+[uno8] got 8 bytes: 00 EA 01 F4 03 FA FF FF
+>> uno8
+[uno8] got 8 bytes: 00 EA 01 F4 03 FB FF FF
+
+## 4. I2C bus scan and LCD (diagnostic firmware reflashed with `scan` and `lcd`)
+[diag] ready. Everything is off.
+>> scan
+[scan] found: 0x08 0x27
+>> lcd
+[lcd] wrote: 'Nha kinh P0 LCD' / '0123456789ABCDEF'
+>> uno8
+[uno8] got 8 bytes: 00 EA 01 F4 03 FF FF FF
+[owner] the LCD shows both lines correctly.
+
+## 5. Owner checks by eye
+[owner] nothing is plugged into the ESP32's DHT jack J1.
+[owner] the DHT11 module is a generic blue module; the board is marked "V128" (and "DHT11模块"), no ASAIR or AOSONG name.

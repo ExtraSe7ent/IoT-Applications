@@ -1,0 +1,18 @@
+# Access control, CONTRACT.md §2. Anything not listed is denied.
+
+# The ESP32: reports about itself, reads only its own commands.
+user node-farmhouse-01
+topic write greenhouse/farmhouse-01/status
+topic write greenhouse/farmhouse-01/telemetry
+topic write greenhouse/farmhouse-01/event
+topic write greenhouse/farmhouse-01/ack
+topic read greenhouse/farmhouse-01/cmd
+
+# The backend: the only account allowed to send commands.
+user server
+topic write greenhouse/+/cmd
+topic read greenhouse/#
+
+# Read-only account for tests and debugging.
+user monitor
+topic read greenhouse/#

@@ -1,0 +1,25 @@
+{
+  "valid": {
+    "online": {
+      "v": 1,
+      "state": "ONLINE",
+      "bootId": "a1b2c3d4",
+      "firmware": "1.0.0",
+      "ip": "172.20.10.4"
+    },
+    "last-will": {
+      "v": 1,
+      "state": "OFFLINE"
+    }
+  },
+  "invalid": {
+    "unknown-state": {
+      "v": 1,
+      "state": "SLEEPING"
+    },
+    "wrong-version": {
+      "v": 2,
+      "state": "ONLINE"
+    }
+  }
+}

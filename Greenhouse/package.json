@@ -1,0 +1,45 @@
+{
+  "name": "greenhouse",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.19.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "contract",
+    "BE",
+    "FE_web"
+  ],
+  "scripts": {
+    "broker:up": "docker compose -f BE/broker/docker-compose.yml up -d",
+    "broker:down": "docker compose -f BE/broker/docker-compose.yml down",
+    "broker:logs": "docker logs -f gh-new-broker",
+    "test:broker": "npm run test:broker -w BE",
+    "check:secrets": "gitleaks dir . --redact --no-banner --config .gitleaks.toml",
+    "check:deps": "osv-scanner scan source -r .",
+    "check": "npm run typecheck && npm run lint && npm test && npm run check:seams && npm run check:secrets && npm run check:deps && npm run check:security && npm run test:broker",
+    "db:backup": "node DB/scripts/backup.ts",
+    "db:verify": "node DB/scripts/verify.ts",
+    "build": "npm run build -w FE_web",
+    "start": "npm start -w BE",
+    "user:create": "npm run user:create -w BE",
+    "bridge:p0": "node BE/scripts/p0-serial-bridge.ts",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "oxlint --deny-warnings --report-unused-disable-directives BE DB contract FE_web",
+    "test": "npm test -w contract && npm test -w BE && npm test -w FE_web",
+    "check:seams": "depcruise --config .dependency-cruiser.mjs BE/src FE_web/src contract/src DB",
+    "check:security": "uvx semgrep@1.182.0 scan --metrics=off --config p/default --config p/typescript --strict --error --quiet BE DB contract FE_web",
+    "check:browser": "node FE_web/scripts/check-browser.ts",
+    "check:full": "npm run check && npm run build && npm run check:browser"
+  },
+  "devDependencies": {
+    "@swc/core": "1.16.30",
+    "@vitest/coverage-v8": "5.1.2",
+    "axe-core": "4.14.1",
+    "dependency-cruiser": "18.9.1",
+    "lighthouse": "13.8.0",
+    "oxlint": "1.97.0",
+    "puppeteer-core": "26.1.0"
+  }
+}

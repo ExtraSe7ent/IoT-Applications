@@ -1,0 +1,69 @@
+{
+  "valid": {
+    "applied": {
+      "v": 1,
+      "cmdId": "6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+      "status": "APPLIED",
+      "reason": null,
+      "details": null,
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      }
+    },
+    "cooldown": {
+      "v": 1,
+      "cmdId": "6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+      "status": "REJECTED",
+      "reason": "COOLDOWN",
+      "details": {
+        "remainingMs": 7200
+      },
+      "actuators": {
+        "pump": {
+          "power": 60,
+          "isOn": true,
+          "source": "MANUAL",
+          "state": "RUNNING",
+          "runRemainingMs": 9400,
+          "cooldownRemainingMs": 0,
+          "leaseRemainingMs": null,
+          "faultReason": null
+        },
+        "ceilingLight": {
+          "power": 0,
+          "isOn": false,
+          "source": null,
+          "leaseRemainingMs": null
+        }
+      }
+    }
+  },
+  "invalid": {
+    "no-cmd-id": {
+      "v": 1,
+      "status": "APPLIED",
+      "reason": null
+    },
+    "unknown-status": {
+      "v": 1,
+      "cmdId": "6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+      "status": "OK",
+      "reason": null
+    }
+  }
+}
