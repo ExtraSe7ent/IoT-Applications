@@ -37,14 +37,19 @@ Reason readSetActuator(JsonObjectConst o, Command& c) {
   c.power = static_cast<uint8_t>(n);
   if (!readSource(o["source"], c.source)) return Reason::MALFORMED;
   if (!o["leaseS"].isNull()) {
-    if (!intIn(o["leaseS"], 30, 300, n)) return Reason::INVALID_VALUE;
+    if (!intIn(o["leaseS"], 10, 3615, n)) return Reason::INVALID_VALUE;
     c.leaseS = static_cast<uint16_t>(n);
   }
   if (!o["quiet"].isNull()) {
     if (!o["quiet"].is<bool>()) return Reason::INVALID_VALUE;
     c.quiet = o["quiet"].as<bool>();
   }
-  if (c.source != Source::MANUAL && c.power > 0 && c.leaseS == 0) return Reason::LEASE_REQUIRED;
+  if (!o["renew"].isNull()) {
+    if (!o["renew"].is<bool>()) return Reason::INVALID_VALUE;
+    c.renew = o["renew"].as<bool>();
+  }
+  // Every "on" carries a Lease, a person's too (2026-12-20), so nothing runs on once the server is gone.
+  if (c.power > 0 && c.leaseS == 0) return Reason::LEASE_REQUIRED;
   return Reason::NONE;
 }
 

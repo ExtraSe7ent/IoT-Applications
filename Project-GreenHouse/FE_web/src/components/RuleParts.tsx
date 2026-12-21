@@ -7,13 +7,13 @@ import { toPower, toShown } from "../lib/power.ts";
 import { useToast } from "../lib/toasts.tsx";
 import { Field, Switch } from "./ui.tsx";
 
-export const DEVICE_NAME: Record<ActuatorId, string> = { pump: "Bơm phun sương", ceilingLight: "Đèn trần" };
+export const DEVICE_NAME: Record<ActuatorId, string> = { pump: "Bơm phun sương", ceilingLight: "Đèn sưởi" };
 export const DeviceIcon = ({ id }: { id: ActuatorId }) => (id === "pump" ? <Waves aria-hidden /> : <Lightbulb aria-hidden />);
 
 /** Power as typed, per device; null = the device is not chosen. */
 export type TargetDraft = Record<ActuatorId, string | null>;
 
-export const draftOf = (targets: readonly Target[] | undefined, pumpMin: number, fallback: ActuatorId): TargetDraft => {
+export const draftOf = (targets: readonly Target[] | undefined, pumpMin: number, fallback: ActuatorId | null): TargetDraft => {
   const shown = (id: ActuatorId) => { const t = targets?.find((x) => x.actuator === id); return t ? String(id === "pump" ? toShown(t.power, pumpMin) : t.power) : null; };
   return targets ? { pump: shown("pump"), ceilingLight: shown("ceilingLight") } : { pump: fallback === "pump" ? "100" : null, ceilingLight: fallback === "ceilingLight" ? "100" : null };
 };
@@ -55,17 +55,17 @@ export function TargetsField({ draft, taken, onChange, error }: { draft: TargetD
 
 interface BurstProps { burstS: string; restS: string; onChange: (v: { burstS?: string; restS?: string }) => void; errors: Record<string, string>; node: SystemState["nodeSettings"] }
 export function BurstFields({ burstS, restS, onChange, errors, node }: BurstProps) {
+  // The admin's safety limits bound every Burst: at most the Run Limit, a rest of at least the Cooldown (checked by the server too).
+  const bounds = { burstS: { min: LIMITS.burstS.min, max: node?.runLimitS ?? LIMITS.burstS.max }, restS: { min: node?.cooldownS ?? LIMITS.restS.min, max: LIMITS.restS.max } };
   const input = (key: "burstS" | "restS", value: string) => (p: object) =>
-    <input {...p} type="number" inputMode="numeric" min={LIMITS[key].min} max={LIMITS[key].max} required value={value} onChange={(e) => onChange({ [key]: e.target.value })} />;
+    <input {...p} type="number" inputMode="numeric" min={bounds[key].min} max={bounds[key].max} required value={value} onChange={(e) => onChange({ [key]: e.target.value })} />;
   return (
-    <fieldset>
-      <legend>Bơm chạy từng đợt</legend>
-      <p className="hint">Nước cần thời gian lan vào không khí, nên bơm chạy một đợt, nghỉ, rồi xem lại số đo.</p>
+    <fieldset aria-label="Bơm chạy từng lượt">
       <div className="grid2">
-        <Field label="Mỗi đợt chạy (giây)" hint="Tối thiểu 1 giây" error={errors.burstS}>{input("burstS", burstS)}</Field>
-        <Field label="Nghỉ giữa các đợt (giây)" hint="Tối thiểu 1 giây" error={errors.restS}>{input("restS", restS)}</Field>
+        <Field label="Mỗi lượt chạy (giây)" hint={node ? `Từ 1 đến ${node.runLimitS} giây` : "Tối thiểu 1 giây"} error={errors.burstS}>{input("burstS", burstS)}</Field>
+        <Field label="Nghỉ giữa các lượt (giây)" hint={`Tối thiểu ${bounds.restS.min} giây`} error={errors.restS}>{input("restS", restS)}</Field>
       </div>
-      {node && <p className="hint">Bơm tự tắt sau {node.runLimitS} giây mỗi lần chạy và nghỉ ít nhất {node.cooldownS} giây giữa hai lần tự bật: đó là giới hạn an toàn trong Quản trị.</p>}
+      {node && <p className="hint">Ngưỡng an toàn tối thiểu của Quản trị.</p>}
     </fieldset>
   );
 }
@@ -73,8 +73,8 @@ export function BurstFields({ burstS, restS, onChange, errors, node }: BurstProp
 export function ChimeField({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="setting">
-      <div><strong>Kêu khi chạy</strong><p>Còi trên nhà kính kêu mỗi lần thiết bị được bật hoặc tắt theo đây. Khi tắt còi chung ở trang Điều khiển thì không kêu.</p></div>
-      <Switch label="Kêu khi chạy" checked={checked} onChange={onChange} />
+      <div><strong>Báo hiệu bằng còi khi chạy</strong></div>
+      <Switch label="Báo hiệu bằng còi khi chạy" checked={checked} onChange={onChange} />
     </div>
   );
 }

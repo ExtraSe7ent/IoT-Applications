@@ -6,21 +6,21 @@ import helmet from "@fastify/helmet";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
 import {
-  actuatorIdSchema, commandRequestSchema, loginSchema, scheduleInputSchema, schedulePatchSchema, serverSettingsPatchSchema, serverSettingsSchema,
+  CHECK_GRACE_S, actuatorIdSchema, commandRequestSchema, loginSchema, scheduleInputSchema, schedulePatchSchema, serverSettingsPatchSchema, serverSettingsSchema,
   thresholdRuleInputSchema, thresholdRulePatchSchema, userInputSchema, userPatchSchema, type LiveMessage, type Role, type SystemState, type Target,
 } from "@greenhouse/contract";
 import Fastify, { type FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import { z } from "zod";
 import { Auth, SESSION_MS, hasRole, hashPassword } from "./auth.ts";
-import { AppError, type Commands } from "./commands.ts";
+import { AppError, Commands } from "./commands.ts";
 import type { NodeLink } from "./node-link.ts";
 import type { Clock } from "./seams.ts";
 import { iso, toPoint, type Store, type StoredMetric } from "./store.ts";
 
 declare module "fastify" {
   interface FastifyContextConfig { role?: Role | "PUBLIC" }
-  interface FastifyRequest { user: { username: string; role: Role } | null }
+  interface FastifyRequest { user: { username: string; role: Role } | null; auditName: string | null }
 }
 
 const COOKIE = "__Host-session"; // the prefix makes browsers insist on Secure, Path=/ and no Domain
@@ -31,6 +31,8 @@ export interface HttpDeps {
   store: Store; clock: Clock; link: NodeLink; commands: Commands;
   state: () => SystemState;
   onRulesChanged: () => void;
+  /** Starts (sends the tune at once; throws when the greenhouse cannot be reached) or stops "Tìm nhà kính". */
+  setLocating: (isOn: boolean, by: string) => void;
   tls?: { key: Buffer; cert: Buffer };
   webRoot?: string;
 }
@@ -74,6 +76,7 @@ export async function buildHttp(d: HttpDeps) {
 
   // ---- Who is asking ----
   app.decorateRequest("user", null);
+  app.decorateRequest("auditName", null);
   app.addHook("onRequest", async (req) => {
     if (!req.url.startsWith("/api")) return;
     if (req.is404) throw notFound("route");
@@ -86,17 +89,29 @@ export async function buildHttp(d: HttpDeps) {
     req.user = auth.userFor(req.cookies[COOKIE]);
     if (!req.user) throw new AppError(401, "NOT_LOGGED_IN", "log in first");
     if (!hasRole(req.user.role, needed)) throw new AppError(403, "FORBIDDEN", "your role may not do this", { needed });
+    // Maintenance Lock: while an admin has it on, every change an operator could make is refused; reading stays open.
+    if (needed === "OPERATOR" && req.method !== "GET" && req.method !== "HEAD" && req.user.role !== "ADMIN" && store.maintenance()) {
+      throw new AppError(423, "MAINTENANCE", "only an admin may control the greenhouse during maintenance");
+    }
   });
 
   // ---- Audit: every change that worked and every refusal ----
+  // A switch or delete carries only the id; read the name now, before a delete removes it.
+  app.addHook("preHandler", async (req) => {
+    if (req.method !== "PATCH" && req.method !== "DELETE") return;
+    const id = Number((req.params as { id?: string }).id);
+    if (!Number.isInteger(id)) return;
+    const url = req.routeOptions.url;
+    req.auditName = (url === "/api/rules/:id" ? store.thresholdRule(id) : url === "/api/schedules/:id" ? store.schedule(id) : null)?.name ?? null;
+  });
   app.addHook("onResponse", async (req, reply) => {
     if (!req.url.startsWith("/api") || req.is404) return;
     const code = reply.statusCode;
     const isLogin = req.routeOptions.url === "/api/sessions";
-    const isDenied = code === 403 || (isLogin && code === 401);
+    const isDenied = code === 403 || code === 423 || (isLogin && code === 401);
     if (!isDenied && (req.method === "GET" || req.method === "HEAD" || code >= 400)) return;
     const { password, ...body } = (req.body ?? {}) as Record<string, unknown>;
-    const detail = { ...(req.params as object), ...body, ...(password !== undefined && !isLogin ? { passwordChanged: true } : {}) };
+    const detail = { ...(req.params as object), ...(req.auditName ? { name: req.auditName } : {}), ...body, ...(password !== undefined && !isLogin ? { passwordChanged: true } : {}) };
     store.insertAudit({
       at: clock.now(), username: req.user?.username ?? (isLogin ? String(body.username ?? "").slice(0, 64) : null),
       action: `${req.method} ${req.routeOptions.url}`, result: isDenied ? "DENIED" : "OK", detail: JSON.stringify(detail).slice(0, 1000), ip: req.ip,
@@ -140,13 +155,57 @@ export async function buildHttp(d: HttpDeps) {
       const isOnlyChimes = Object.keys(command).every((k) => ["cmdId", "type", "chimesEnabled"].includes(k));
       if (!isOnlyChimes && req.user!.role !== "ADMIN") throw new AppError(403, "FORBIDDEN", "only an admin may change these settings", { needed: "ADMIN" });
     }
-    return reply.code(202).send(d.commands.submit(command, { source: "MANUAL", issuedBy: by(req) }));
+    // A person's "on" carries a Lease too; the Runner renews it while the device stays on (decided 2026-12-20).
+    const leaseS = command.type === "SET_ACTUATOR" && command.power > 0 ? store.settings().manualLeaseS + CHECK_GRACE_S : undefined;
+    const record = d.commands.submit(command, { source: "MANUAL", issuedBy: by(req), ...(leaseS ? { leaseS } : {}) });
+    // Stop All also switches every Rule and Schedule off, so nothing starts again until a person switches it back on.
+    // Only once the Command is on its way: when the greenhouse cannot be reached, submit throws and nothing changes.
+    if (command.type === "STOP_ALL" && record.cmdId === command.cmdId && record.outcome === "PENDING") {
+      const names = store.switchOffAutomation(by(req), clock.now());
+      store.insertAudit({ at: clock.now(), username: by(req), action: "STOP_ALL", result: "OK", detail: names.length ? `switched off: ${names.join(", ")}` : "no Rule or Schedule was on", ip: req.ip });
+      d.onRulesChanged();
+    }
+    return reply.code(202).send(record);
   });
-  app.get("/api/commands", viewer, async (req) => { const q = pageQuery.parse(req.query); return store.commands(link.nodeId, q.page, q.pageSize); });
-  app.get("/api/commands/:cmdId", viewer, async (req) => {
+  app.get("/api/commands", admin, async (req) => { const q = pageQuery.parse(req.query); return store.commands(link.nodeId, q.page, q.pageSize); });
+  app.get("/api/commands/:cmdId", admin, async (req) => {
     const c = store.command(z.object({ cmdId: z.string().max(64) }).parse(req.params).cmdId);
     if (!c) throw notFound("command");
     return c;
+  });
+  // Maintenance Lock (decided 2026-12-21): switching it on stops every device and switches every Rule and Schedule off,
+  // like a person's Stop All, but it locks even when the greenhouse is away (its devices then end with their Lease).
+  // Switching it off restarts nothing.
+  app.put("/api/maintenance", admin, async (req) => {
+    const { isOn } = z.strictObject({ isOn: z.boolean() }).parse(req.body);
+    const was = store.maintenance();
+    let isStopSent = false;
+    if (isOn && !was) {
+      const at = clock.now();
+      store.setMaintenance({ since: at, by: by(req) });
+      d.setLocating(false, by(req));
+      const names = store.switchOffAutomation(by(req), at);
+      try {
+        d.commands.submit({ cmdId: Commands.newId(), type: "STOP_ALL" }, { source: "MANUAL", issuedBy: by(req) });
+        isStopSent = true;
+      } catch (e) {
+        if (!(e instanceof AppError && e.code === "NODE_OFFLINE")) throw e;
+      }
+      const detail = `${names.length ? `switched off: ${names.join(", ")}` : "no Rule or Schedule was on"}; ${isStopSent ? "Stop All sent" : "greenhouse away, its devices end with their Lease"}`;
+      store.insertAudit({ at, username: by(req), action: "MAINTENANCE_ON", result: "OK", detail, ip: req.ip });
+    }
+    if (!isOn && was) {
+      store.setMaintenance(null);
+      store.insertAudit({ at: clock.now(), username: by(req), action: "MAINTENANCE_OFF", result: "OK", detail: null, ip: req.ip });
+    }
+    d.onRulesChanged();
+    return { maintenance: d.state().maintenance, isStopSent };
+  });
+  app.put("/api/locate", operator, async (req) => {
+    const { isOn } = z.strictObject({ isOn: z.boolean() }).parse(req.body);
+    d.setLocating(isOn, by(req));
+    store.insertAudit({ at: clock.now(), username: by(req), action: "LOCATE", result: "OK", detail: isOn ? "on" : "off", ip: req.ip });
+    return { isOn };
   });
   app.put("/api/actuators/:id/mode", operator, async (req) => {
     const { id } = z.object({ id: actuatorIdSchema }).parse(req.params);
@@ -196,11 +255,27 @@ export async function buildHttp(d: HttpDeps) {
 
   // ---- Rules ----
   // Checked only when the targets are being set, so a Rule can still be switched off after an admin raised the minimum.
-  // Bursts are not checked against the Run Limit or the Cooldown: the Rules shorten and space them (decided 2026-12-19).
-  const checkPumpLimits = (rule: { targets: readonly Target[] }, changed: object) => {
+  // A pump Burst may not run longer than the Run Limit nor rest less than the Cooldown, for an operator and an admin alike
+  // (decided 2026-12-20; before, the server quietly shortened and spaced them). Also checked only when those fields are set.
+  const checkPumpLimits = (rule: { targets: readonly Target[]; burstS?: number | undefined; restS?: number | undefined }, changed: object) => {
     const pump = rule.targets.find((t) => t.actuator === "pump");
-    if (!pump || !("targets" in changed) || pump.power >= link.pumpMinPower) return;
-    throw new AppError(422, "VALIDATION_ERROR", "power is outside the pump limits", { field: "power", min: link.pumpMinPower });
+    if (!pump) return;
+    if ("targets" in changed && pump.power < link.pumpMinPower) {
+      throw new AppError(422, "VALIDATION_ERROR", "power is outside the pump limits", { field: "power", min: link.pumpMinPower });
+    }
+    const node = link.settings;
+    const setsBurst = ("burstS" in changed && rule.burstS !== undefined) || ("restS" in changed && rule.restS !== undefined);
+    // The limits come with the Node's telemetry; until it has reported since the server started, a Burst cannot be checked.
+    if (!node) {
+      if (setsBurst) throw new AppError(409, "NODE_SETTINGS_UNKNOWN", "the node's run limit and cooldown are not known yet");
+      return;
+    }
+    if ("burstS" in changed && rule.burstS !== undefined && rule.burstS > node.runLimitS) {
+      throw new AppError(422, "VALIDATION_ERROR", "a burst may not run longer than the run limit", { field: "burstS", max: node.runLimitS });
+    }
+    if ("restS" in changed && rule.restS !== undefined && rule.restS < node.cooldownS) {
+      throw new AppError(422, "VALIDATION_ERROR", "a rest may not be shorter than the cooldown", { field: "restS", min: node.cooldownS });
+    }
   };
   const saveRule = (id: number | null, input: z.infer<typeof thresholdRuleInputSchema>, changed: object, req: FastifyRequest) => {
     checkPumpLimits(input, changed);
@@ -241,7 +316,7 @@ export async function buildHttp(d: HttpDeps) {
     const patch = schedulePatchSchema.parse(req.body);
     const old = store.schedule(id);
     if (!old) throw notFound("schedule");
-    const { id: _, updatedAt, updatedBy, ...current } = old;
+    const { id: _, pausedReason, updatedAt, updatedBy, ...current } = old;
     const input = scheduleInputSchema.parse({ ...current, ...patch });
     checkPumpLimits(input, patch);
     const saved = store.saveSchedule(id, input, by(req), clock.now());
@@ -255,8 +330,8 @@ export async function buildHttp(d: HttpDeps) {
   });
 
   // ---- Logs ----
-  app.get("/api/decisions", viewer, async (req) => { const q = pageQuery.parse(req.query); return store.decisions(q.page, q.pageSize); });
-  app.get("/api/events", viewer, async (req) => {
+  app.get("/api/decisions", admin, async (req) => { const q = pageQuery.parse(req.query); return store.decisions(q.page, q.pageSize); });
+  app.get("/api/events", admin, async (req) => {
     const q = pageQuery.extend({ level: z.enum(["INFO", "WARN", "ERROR"]).optional() }).parse(req.query);
     return store.events(link.nodeId, q.level ?? null, q.page, q.pageSize);
   });

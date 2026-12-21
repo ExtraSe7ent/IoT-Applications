@@ -39,4 +39,6 @@ constexpr uint16_t I2C_TIMEOUT_MS = 25;
 constexpr size_t REPLAY_SLOTS = 120;     // CONTRACT §2.2: one Reading per period while offline
 constexpr size_t OFFLINE_EVENTS = 20;    // CONTRACT §2.5
 constexpr size_t REPLAYS_PER_LOOP = 10;  // CONTRACT §2.2
+constexpr size_t INFLIGHT_SLOTS = 20;    // Readings sent but not yet PUBACKed (CONTRACT §2.2)
+constexpr uint32_t PUBACK_OVERDUE_MS = 30000;  // no PUBACK by then: send it again
 constexpr size_t CMD_MAX_BYTES = 768;    // a Command is ~250 bytes; anything larger is dropped

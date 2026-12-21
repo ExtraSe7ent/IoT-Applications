@@ -49,9 +49,11 @@ export const thresholdRuleInputSchema = thresholdShape.superRefine((r, ctx) => {
 export type ThresholdRuleInput = z.infer<typeof thresholdRuleInputSchema>;
 // A patch must never fill in the default sound: that would switch an existing Rule's sound back on.
 export const thresholdRulePatchSchema = thresholdShape.partial().extend({ chime: z.boolean().optional() });
+/** Why the server switched a Rule or Schedule off by itself: the pump had no effect, or the heater did not warm. */
+export type PausedReason = "NO_EFFECT" | "NO_HEAT";
 export interface ThresholdRule extends ThresholdRuleInput {
   id: number;
-  pausedReason: "NO_EFFECT" | null;
+  pausedReason: PausedReason | null;
   updatedAt: string;
   updatedBy: string;
 }
@@ -73,6 +75,7 @@ export type ScheduleInput = z.infer<typeof scheduleInputSchema>;
 export const schedulePatchSchema = scheduleShape.partial().extend({ chime: z.boolean().optional() });
 export interface Schedule extends ScheduleInput {
   id: number;
+  pausedReason: PausedReason | null;
   updatedAt: string;
   updatedBy: string;
 }
@@ -93,6 +96,15 @@ export const serverSettingsSchema = z.strictObject({
   temperatureOffset: z.number().min(-10).max(10),
   humidityOffset: z.number().min(-20).max(20),
   noEffectCheckEnabled: z.boolean(),
+  /** A humidity Rule pauses after this many Bursts in a row without humidity rising by `noEffectRise` %RH (admin, 2026-12-20). */
+  noEffectBursts: z.number().int().min(2).max(10),
+  noEffectRise: z.number().int().min(1).max(20),
+  /** A light kept on by a temperature Rule or a Schedule pauses it when `heatCheckMinutes` pass without a `heatRise` °C rise (2026-12-21). */
+  heatCheckEnabled: z.boolean(),
+  heatCheckMinutes: z.number().int().min(2).max(60),
+  heatRise: z.number().int().min(1).max(10),
+  /** Connection check of a person's "on": the server renews it every this many seconds; the Lease is this + CHECK_GRACE_S. */
+  manualLeaseS: z.number().int().min(LIMITS.connectionCheckS.min).max(LIMITS.connectionCheckS.max),
 });
 export type ServerSettings = z.infer<typeof serverSettingsSchema>;
 export const serverSettingsPatchSchema = serverSettingsSchema.partial();
@@ -141,7 +153,7 @@ export interface DecisionEntry {
   kind: "THRESHOLD" | "SCHEDULE" | "NONE";
   ruleId: number | null;
   ruleName: string | null;
-  outcome: "ON" | "OFF" | "KEEP" | "WAIT" | "BLOCKED" | "PAUSED" | "MISSED";
+  outcome: "ON" | "OFF" | "KEEP" | "WAIT" | "BLOCKED" | "PAUSED" | "MISSED" | "DONE";
   reason: string;
   inputs: Record<string, string | number | boolean | null>;
   cmdId: string | null;
@@ -157,10 +169,11 @@ export interface EventEntry {
   actuator: ActuatorId | null;
 }
 
-export type AlertCode = "SENSOR_FAULT" | "PUMP_FAULT" | "NODE_OFFLINE" | "DATA_STALE" | "RULE_NO_EFFECT";
+export type AlertCode = "SENSOR_FAULT" | "PUMP_FAULT" | "NODE_OFFLINE" | "DATA_STALE" | "RULE_NO_EFFECT" | "RULE_NO_HEAT";
 /** A Rule or Schedule that is driving at least one device right now (pump between Bursts included). */
-export interface RunningRule { kind: "RULE" | "SCHEDULE"; id: number; name: string; actuators: ActuatorId[] }
-export interface Alert { code: AlertCode; ruleId?: number; ruleName?: string }
+/** `pumpBurst`: when this Rule drives the pump, whether its Burst is on or resting, and until when (only the server knows). */
+export interface RunningRule { kind: "RULE" | "SCHEDULE"; id: number; name: string; actuators: ActuatorId[]; pumpBurst?: { phase: "ON" | "REST"; until: string } }
+export interface Alert { code: AlertCode; ruleKind?: "RULE" | "SCHEDULE"; ruleId?: number; ruleName?: string }
 
 export interface ModeState { mode: "AUTO" | "MANUAL"; holdOffUntil: string | null }
 
@@ -187,6 +200,10 @@ export interface SystemState {
   alerts: Alert[];
   pendingCommands: CommandRecord[];
   running: RunningRule[];
+  /** A person switched "Tìm nhà kính" on: the find-me tune plays again 3 s after each one ends, until switched off. */
+  isLocating: boolean;
+  /** An admin's Maintenance Lock: while set, only an admin may control anything (PUT /api/maintenance). */
+  maintenance: { since: string; by: string } | null;
 }
 
 export interface RejectedMessage { id: number; receivedAt: string; topic: string; payload: string; reason: string }

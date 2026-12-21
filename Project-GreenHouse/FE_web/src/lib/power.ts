@@ -2,9 +2,9 @@
 // shows 1–100 and sends min–100; the server, the contract and the firmware keep real power (decided 2026-12-19).
 // The light has no minimum (min 1), so for it both scales are the same.
 
-/** Real power for a number shown on the web; 0 stays off. */
+/** Real power for a number shown on the web; 0 stays off, and an "on" never becomes 0 (an admin may set the minimum to 0). */
 export const toPower = (shown: number, min: number): number =>
-  shown <= 0 ? 0 : Math.round(min + ((Math.min(100, shown) - 1) * (100 - min)) / 99);
+  shown <= 0 ? 0 : Math.max(1, Math.round(min + ((Math.min(100, shown) - 1) * (100 - min)) / 99));
 
 /**
  * Number to show for a real power. Several numbers give the same power (100 numbers onto 41 powers):

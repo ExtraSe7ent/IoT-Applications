@@ -4,7 +4,7 @@
 // One pass of loop():
 //   network news -> Commands (Safety decides, outputs written, then the ack) -> sample the Uno every 2.5 s
 //   -> Safety time limits -> outputs -> a Reading every report period (live, or kept for replay)
-//   -> replays, then kept events -> LEDs, buzzer, LCD.
+//   -> replays, then kept events -> LEDs, buzzer, LCD (temperature and humidity only).
 // Nothing in it waits on the network: the MQTT client runs in its own task.
 #include <Arduino.h>
 #include <esp_random.h>
@@ -13,6 +13,7 @@
 #include "board.h"
 #include "config.h"
 #include "feedback.h"
+#include "inflight.h"
 #include "lcd.h"
 #include "net.h"
 #include "protocol.h"
@@ -45,8 +46,8 @@ char bootId[9];
 Safety safety;
 SensorTrack sensor;
 Chimes chimes;
-Display display;
 Ring<KeptReading, REPLAY_SLOTS> replays;
+Inflight<KeptReading, INFLIGHT_SLOTS> sent;  // handed to the MQTT client, waiting for the broker's PUBACK
 Ring<KeptEvent, OFFLINE_EVENTS> events;
 
 uint32_t seq = 0;
@@ -91,7 +92,6 @@ void drainSafetyEvents(uint32_t now) {
   while (safety.popEvent(e)) {
     raise(e, now, e.withActuators);
     const ActuatorsView v = safety.view(now);
-    display.flash(e, v, now);
     if (strcmp(e.code, "ACTUATOR_CHANGED") == 0) {
       const bool on = e.actuator == Actuator::PUMP ? v.pump.isOn : v.light.isOn;
       if (!e.quiet) chime(on ? Chime::ON : Chime::OFF, now);
@@ -107,7 +107,12 @@ void handleNetwork(uint32_t now) {
   const bool wifi = net::wifiUp();
   if (wifi && !wasWifiUp) raise(Level::INFO, "WIFI_CONNECTED", net::ip(), now);
   wasWifiUp = wifi;
-  if (net::takeLost()) raise(Level::WARN, "BROKER_LOST", "broker connection lost", now);
+  int id;
+  while (net::takePublished(id)) sent.confirm(id);
+  // A Reading is kept until the broker confirms it: a link that died before the Node noticed loses nothing.
+  const bool lost = net::takeLost();
+  if (lost || sent.overdue(now, PUBACK_OVERDUE_MS)) sent.giveBack(replays);
+  if (lost) raise(Level::WARN, "BROKER_LOST", "broker connection lost", now);
   if (net::takeConnected()) {
     const size_t n = writeStatusOnline(out, sizeof out, bootId, FIRMWARE_VERSION, net::ip());
     if (n) net::publish(T_STATUS, out, n, true);
@@ -133,7 +138,6 @@ void handleCommands(uint32_t now) {
     if (ack.status == AckStatus::REJECTED) chime(Chime::REJECTED, now);
     if (safety.takeLocate()) {
       chimes.play(Chime::LOCATE, now);  // a person asked for it: plays even with chimes off
-      display.flashText("Tim nha kinh", "O day!", now);
     }
   }
 }
@@ -176,8 +180,11 @@ bool sendLive(const KeptReading& r, uint32_t now) {
   l.freeHeap = ESP.getFreeHeap();
   l.sensorFault = sensor.alert();
   l.pumpFault = safety.hasPumpFault();
+  if (sent.full()) return false;
   const size_t n = writeTelemetry(out, sizeof out, l);
-  if (n == 0 || !net::publish(T_TELEMETRY, out, n, false)) return false;
+  int id;
+  if (n == 0 || !net::publish(T_TELEMETRY, out, n, false, &id)) return false;
+  sent.add(id, now, r);
   maxLoopMs = 0;  // "since the previous telemetry message"
   return true;
 }
@@ -202,6 +209,7 @@ void sendKept(uint32_t now) {
     raise(Level::INFO, "REPLAY_STARTED", msg, now);
   }
   for (size_t i = 0; i < REPLAYS_PER_LOOP && !replays.empty(); i++) {
+    if (sent.full()) return;  // wait for PUBACKs: next loop
     const KeptReading& k = replays.front();
     ReplayReport r;
     r.bootId = bootId;
@@ -209,10 +217,12 @@ void sendKept(uint32_t now) {
     r.ageMs = now - k.atMs;
     r.sample = k.sample;
     const size_t n = writeReplay(out, sizeof out, r);
-    if (n > 0 && !net::publish(T_TELEMETRY, out, n, false)) return;  // outbox full: next loop
+    int id;
+    if (n > 0 && !net::publish(T_TELEMETRY, out, n, false, &id)) return;  // outbox full: next loop
+    if (n > 0) sent.add(id, now, k);
     replays.pop();
   }
-  if (!replays.empty()) return;
+  if (!replays.empty() || (replaying && sent.size() > 0)) return;  // REPLAY_DONE only once the broker has them all
   if (replaying) {
     replaying = false;
     raise(Level::INFO, "REPLAY_DONE", "all kept readings sent", now);
@@ -234,14 +244,7 @@ void feedback(uint32_t now) {
   ScreenState s;
   s.hasSample = sensor.hasSample();
   s.sample = sensor.latest();
-  s.clockOk = net::localTime(s.hour, s.minute);
-  s.actuators = safety.view(now);
-  s.wifiUp = net::wifiUp();
-  s.rssi = net::rssi();
-  s.brokerUp = net::brokerUp();
-  s.sensorAlert = sensor.alert();
-  s.pumpFault = safety.hasPumpFault();
-  const Lines lines = display.compose(s, now);
+  const Lines lines = compose(s);
   lcd::show(lines.top, lines.bottom);
   lcd::step();
 }

@@ -19,7 +19,11 @@ bool takeConnected();  // true once for each new broker session
 bool takeLost();       // true once for each lost broker session
 
 // QoS 1. Queued in the MQTT client's outbox and sent by its task. False if it could not be queued.
-bool publish(const char* topic, const char* payload, size_t len, bool retain);
+// `msgId`, if given, receives the id that takePublished() reports once the broker confirms it.
+bool publish(const char* topic, const char* payload, size_t len, bool retain, int* msgId = nullptr);
+
+// One message id the broker has confirmed (PUBACK) since the last call, if any.
+bool takePublished(int& msgId);
 
 // One `T/cmd` payload received since the last call, if any.
 bool popCommand(char* buf, size_t cap, size_t& len);

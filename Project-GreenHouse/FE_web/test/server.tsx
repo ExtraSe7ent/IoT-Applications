@@ -8,7 +8,7 @@ export function makeState(): SystemState {
   const now = new Date().toISOString();
   const good = (v: number) => ({ raw: v, filtered: v, calibrated: v, quality: "GOOD" as const, reason: null });
   return {
-    serverTime: now, isBrokerConnected: true, running: [], node: { id: "farmhouse-01", bufferPending: 0, isOnline: true, firmware: "1.0.0", ip: "10.0.0.2", rssi: -58, reportPeriodS: 5, lastSeenAt: now },
+    serverTime: now, isBrokerConnected: true, running: [], isLocating: false, maintenance: null, node: { id: "farmhouse-01", bufferPending: 0, isOnline: true, firmware: "1.0.0", ip: "10.0.0.2", rssi: -58, reportPeriodS: 5, lastSeenAt: now },
     reading: { measuredAt: now, receivedAt: now, temperature: good(27.4), humidity: good(61), isReplay: false, isSimulated: false }, rain: null, isStale: false, staleAfterS: 30,
     actuators: {
       pump: { power: 0, isOn: false, source: null, state: "STOPPED", runRemainingMs: 0, cooldownRemainingMs: 0, leaseRemainingMs: null, faultReason: null },

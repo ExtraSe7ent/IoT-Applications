@@ -132,108 +132,34 @@ static ScreenState screen() {
   ScreenState s;
   s.hasSample = true;
   s.sample = good();
-  s.clockOk = true;
-  s.hour = 14;
-  s.minute = 5;
-  s.wifiUp = true;
-  s.rssi = -61;
-  s.brokerUp = true;
   return s;
 }
 
-static void pages_rotate_every_four_seconds() {
-  Display d;
-  ScreenState s = screen();
-  Lines l = d.compose(s, 0);
-  TEST_ASSERT_EQUAL_STRING("T:23.4C H:50%", l.top);
-  TEST_ASSERT_EQUAL_STRING("14:05 Mua:Kho", l.bottom);
-  l = d.compose(s, 4000);
-  TEST_ASSERT_EQUAL_STRING("Bom: TAT", l.top);
-  TEST_ASSERT_EQUAL_STRING("Den: TAT", l.bottom);
-  l = d.compose(s, 8000);
-  TEST_ASSERT_EQUAL_STRING("WiFi: -61dBm", l.top);
-  TEST_ASSERT_EQUAL_STRING("May chu: OK", l.bottom);
-  TEST_ASSERT_EQUAL_STRING("T:23.4C H:50%", d.compose(s, 12000).top);
+// The owner's choice (2026-12-21): the screen shows the Reading and nothing else.
+static void the_screen_shows_only_temperature_and_humidity() {
+  const Lines l = compose(screen());
+  TEST_ASSERT_EQUAL_STRING("Nhiet do: 23.4C", l.top);
+  TEST_ASSERT_EQUAL_STRING("Do am:    50%", l.bottom);
 }
 
-static void reading_page_without_clock_rain_or_values() {
-  Display d;
+static void without_a_valid_reading_it_shows_dashes() {
   ScreenState s = screen();
-  s.clockOk = false;
   s.sample = bad();
-  Lines l = d.compose(s, 0);
-  TEST_ASSERT_EQUAL_STRING("T:--.-C H:--%", l.top);
-  TEST_ASSERT_EQUAL_STRING("--:-- Mua:--", l.bottom);
-  s.sample = good();
-  s.sample.wetPercent = 80;
-  TEST_ASSERT_EQUAL_STRING("--:-- Mua:Uot", d.compose(s, 0).bottom);
+  Lines l = compose(s);
+  TEST_ASSERT_EQUAL_STRING("Nhiet do: --.-C", l.top);
+  TEST_ASSERT_EQUAL_STRING("Do am:    --%", l.bottom);
+  s = ScreenState{};
+  l = compose(s);
+  TEST_ASSERT_EQUAL_STRING("Nhiet do: --.-C", l.top);
 }
 
-static void actuator_page_shows_power_rest_and_fault() {
-  Display d;
+static void negative_and_wide_values_still_fit_sixteen_columns() {
   ScreenState s = screen();
-  s.actuators.pump.isOn = true;
-  s.actuators.pump.power = 80;
-  s.actuators.pump.state = PumpState::RUNNING;
-  s.actuators.light.isOn = true;
-  s.actuators.light.power = 50;
-  Lines l = d.compose(s, 4000);
-  TEST_ASSERT_EQUAL_STRING("Bom: BAT 80%", l.top);
-  TEST_ASSERT_EQUAL_STRING("Den: BAT 50%", l.bottom);
-  s.actuators.pump = PumpView{};
-  s.actuators.pump.cooldownRemainingMs = 6100;
-  TEST_ASSERT_EQUAL_STRING("Bom: NGHI 7s", d.compose(s, 4000).top);
-}
-
-static void connection_page_while_offline() {
-  Display d;
-  ScreenState s = screen();
-  s.wifiUp = false;
-  s.brokerUp = false;
-  Lines l = d.compose(s, 8000);
-  TEST_ASSERT_EQUAL_STRING("WiFi: dang noi", l.top);
-  TEST_ASSERT_EQUAL_STRING("May chu: mat", l.bottom);
-}
-
-static void an_event_takes_over_for_five_seconds() {
-  Display d;
-  ScreenState s = screen();
-  s.actuators.pump.isOn = true;
-  s.actuators.pump.power = 80;
-  s.actuators.pump.state = PumpState::RUNNING;
-  s.actuators.pump.source = Source::SCHEDULE;
-  NodeEvent e;
-  e.code = "ACTUATOR_CHANGED";
-  e.hasActuator = true;
-  e.actuator = Actuator::PUMP;
-  TEST_ASSERT_TRUE(d.flash(e, s.actuators, 100));
-  Lines l = d.compose(s, 100);
-  TEST_ASSERT_EQUAL_STRING("Bom: BAT (Lich)", l.top);
-  TEST_ASSERT_EQUAL_STRING("Cong suat 80%", l.bottom);
-  TEST_ASSERT_EQUAL_STRING("Bom: BAT (Lich)", d.compose(s, 5099).top);
-  TEST_ASSERT_EQUAL_STRING("Bom: BAT 80%", d.compose(s, 5100).top);  // back to the pages (page 1 at 5.1 s)
-}
-
-static void an_alert_stays_until_it_clears() {
-  Display d;
-  ScreenState s = screen();
-  s.sensorAlert = true;
-  for (uint32_t t : {0u, 4000u, 8000u, 60000u}) {
-    Lines l = d.compose(s, t);
-    TEST_ASSERT_EQUAL_STRING("!! CANH BAO !!", l.top);
-    TEST_ASSERT_EQUAL_STRING("Cam bien loi", l.bottom);
-  }
-  s.pumpFault = true;
-  TEST_ASSERT_EQUAL_STRING("Bom loi cam bien", d.compose(s, 0).bottom);
-  s.sensorAlert = s.pumpFault = false;
-  TEST_ASSERT_EQUAL_STRING("T:23.4C H:50%", d.compose(s, 0).top);
-}
-
-static void events_without_a_screen_are_ignored() {
-  Display d;
-  NodeEvent e;
-  e.code = "REPLAY_DONE";
-  TEST_ASSERT_FALSE(d.flash(e, ActuatorsView{}, 0));
+  s.sample.temperature = -20.0f;
+  s.sample.humidity = 100.0f;
+  const Lines l = compose(s);
+  TEST_ASSERT_EQUAL_STRING("Nhiet do: -20.0C", l.top);
+  TEST_ASSERT_EQUAL_STRING("Do am:    100%", l.bottom);
 }
 
 int main() {
@@ -246,12 +172,8 @@ int main() {
   RUN_TEST(locate_repeats_its_tune_for_five_seconds);
   RUN_TEST(the_alert_is_three_short_beeps_three_times);
   RUN_TEST(leds_follow_the_connection_and_alerts);
-  RUN_TEST(pages_rotate_every_four_seconds);
-  RUN_TEST(reading_page_without_clock_rain_or_values);
-  RUN_TEST(actuator_page_shows_power_rest_and_fault);
-  RUN_TEST(connection_page_while_offline);
-  RUN_TEST(an_event_takes_over_for_five_seconds);
-  RUN_TEST(an_alert_stays_until_it_clears);
-  RUN_TEST(events_without_a_screen_are_ignored);
+  RUN_TEST(the_screen_shows_only_temperature_and_humidity);
+  RUN_TEST(without_a_valid_reading_it_shows_dashes);
+  RUN_TEST(negative_and_wide_values_still_fit_sixteen_columns);
   return UNITY_END();
 }

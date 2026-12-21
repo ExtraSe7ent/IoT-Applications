@@ -1,11 +1,11 @@
-import type { ActuatorId, ReadingPoint, SystemState } from "@greenhouse/contract";
-import { REPORT_PERIODS_S } from "@greenhouse/contract/constants";
-import { CalendarClock, CloudRain, ListChecks, Lightbulb, Sun, MoveHorizontal, Waves } from "lucide-react";
-import { Suspense, lazy, useEffect, useState } from "react";
-import { Link } from "wouter";
+import type { ActuatorId, ReadingPoint, Schedule, SystemState, ThresholdRule } from "@greenhouse/contract";
+import { ACTUATOR_IDS, REPORT_PERIODS_S } from "@greenhouse/contract/constants";
+import { CalendarClock, CloudRain, Hand, ListChecks, MoveHorizontal, Sun } from "lucide-react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Alerts } from "../components/Alerts.tsx";
 import { HumidityBar } from "../components/HumidityBar.tsx";
 import { ReadingTile } from "../components/ReadingTile.tsx";
+import { DEVICE_NAME } from "../components/RuleParts.tsx";
 import { TimeChart } from "../components/TimeChart.tsx";
 import { api } from "../lib/api.ts";
 import { mergeReadings, type ChartPoint } from "../lib/chart.ts";
@@ -13,14 +13,15 @@ import { useCommand } from "../lib/commands.tsx";
 import { useIsStale, useLive, useNow } from "../lib/live.tsx";
 import { pumpMinOf } from "../lib/power.ts";
 import { useCan } from "../lib/session.tsx";
-import { SOURCE, shownPower } from "../lib/text.ts";
+import { ACTUATOR, DAY, number, shownPower } from "../lib/text.ts";
 import { formatTime } from "../lib/time.ts";
 import { useToast } from "../lib/toasts.tsx";
 import { useControlBlock } from "../lib/useControlBlock.ts";
+import { useApi } from "../lib/useApi.ts";
 
 const GreenhouseModel = lazy(() => import("../components/GreenhouseModel.tsx"));
 const HOUR = 3600_000;
-const RANGES: [string, number][] = [["1 giờ", HOUR], ["6 giờ", 6 * HOUR], ["24 giờ", 24 * HOUR]];
+const RANGES: [string, number][] = [["10 phút", HOUR / 6], ["30 phút", HOUR / 2], ["1 giờ", HOUR], ["6 giờ", 6 * HOUR], ["24 giờ", 24 * HOUR]];
 export const toChart = (p: ReadingPoint, m: "temperature" | "humidity"): ChartPoint => ({ t: Date.parse(p.measuredAt), value: p[m].calibrated, raw: p[m].raw, quality: p[m].quality, reason: p[m].reason });
 
 export function Overview() {
@@ -41,14 +42,14 @@ export function Overview() {
             <ReadingTile metric="humidity" value={state.reading?.humidity ?? null} isStale={isStale} />
             {state.rain && (
               <div className={`reading rain${isStale || !state.node.isOnline ? " is-stale" : ""}`}>
-                <h2>{state.rain.wetPercent >= 50 ? <CloudRain aria-hidden /> : <Sun aria-hidden />}Mưa</h2>
+                <h2>{state.rain.wetPercent >= 50 ? <CloudRain aria-hidden /> : <Sun aria-hidden />}Thời tiết</h2>
                 <p className="value">{state.rain.wetPercent >= 50 ? "Mưa" : "Khô"}</p>
                 {(isStale || !state.node.isOnline) && <p className="raw">Lần cuối</p>}
               </div>
             )}
             <HumidityBar humidity={state.reading?.humidity ?? null} isStale={isStale} />
           </section>
-          <Devices state={state} isCurrent={!isStale && state.node.isOnline && link !== "DOWN"} />
+          <Running state={state} />
         </div>
       </div>
       <Recent state={state} />
@@ -65,7 +66,7 @@ function Model({ state, isFaded }: { state: SystemState; isFaded: boolean }) {
       <Suspense fallback={<p className="model-wait" role="status">Đang tải mô hình 3D…</p>}>
         <GreenhouseModel
           state={{ pumpPower: pump, lightPower: light, isFaded, isOnline: state.node.isOnline, hasAlert: isFault("SENSOR_FAULT") || isFault("PUMP_FAULT"), isPumpFault: isFault("PUMP_FAULT") }}
-          description={isFaded ? "Số liệu đã cũ." : `Bơm ${pump ? `đang chạy ${shownPower("pump", pump, pumpMinOf(state))} %` : "tắt"}, đèn trần ${light ? `sáng ${light} %` : "tắt"}.`}
+          description={isFaded ? "Số liệu đã cũ." : `Bơm ${pump ? `đang chạy ${shownPower("pump", pump, pumpMinOf(state))} %` : "tắt"}, đèn sưởi ${light ? `sáng ${light} %` : "tắt"}.`}
         />
       </Suspense>
       <p className="model-hint">{isFaded ? "Mờ đi vì chưa có số liệu mới" : <><MoveHorizontal aria-hidden />Kéo để xoay</>}</p>
@@ -79,37 +80,59 @@ function Freshness() {
   return <p className="freshness">Đo lúc {formatTime(state.reading.measuredAt)}{state.reading.isSimulated && " (dữ liệu giả lập)"}</p>;
 }
 
-function Devices({ state, isCurrent }: { state: SystemState; isCurrent: boolean }) {
-  const a = state.actuators;
-  const pumpMin = pumpMinOf(state);
-  const row = (id: ActuatorId, icon: React.ReactNode, name: string) => {
-    const x = a?.[id];
-    return (
-      <li>
-        {icon}
-        <div><strong>{name}</strong><span>{!x ? "Chưa rõ" : x.isOn ? `Bật ${shownPower(id, x.power, pumpMin)} %${x.source ? `, do ${SOURCE[x.source].toLowerCase()}` : ""}` : "Tắt"}{!isCurrent && x && " (lần cuối)"}</span></div>
-        <span className="tag">{state.modes[id].mode === "MANUAL" ? "Thủ công" : "Tự động"}</span>
-      </li>
-    );
-  };
+/** Both Overview charts use the whole 0–100 scale (°C and %), so a small wobble does not look like a big swing. */
+const FULL = [0, 100] as const;
+
+interface Item { key: string; kind: "MANUAL" | "RULE" | "SCHEDULE"; name: string; status: string }
+const KIND = { MANUAL: "Thủ công", RULE: "Luật", SCHEDULE: "Lịch" } as const;
+
+/** What is on: devices a person switched on by hand first, then Schedules and Rules driving a device, then the other enabled ones, each in the automation's order (Manual › Schedule › Rule); three show, the rest scroll. */
+function Running({ state }: { state: SystemState }) {
+  const rules = useApi<{ data: ThresholdRule[] }>("/rules");
+  const schedules = useApi<{ data: Schedule[] }>("/schedules");
+  // Stop All switches every Rule and Schedule off; the modes change with it, so read the lists again then.
+  const modes = JSON.stringify(state.modes);
+  const { reload: reloadRules } = rules, { reload: reloadSchedules } = schedules;
+  const seenModes = useRef(modes);
+  useEffect(() => {
+    if (seenModes.current === modes) return;
+    seenModes.current = modes; reloadRules(); reloadSchedules();
+  }, [modes, reloadRules, reloadSchedules]);
+  const devices = (ids: readonly ActuatorId[]) => ids.map((a) => ACTUATOR[a]).join(", ");
+  // A device on in MANUAL mode, as the greenhouse last confirmed it.
+  const manual: Item[] = ACTUATOR_IDS.flatMap((id) => {
+    const a = state.actuators?.[id];
+    if (!a?.isOn || state.modes[id].mode !== "MANUAL") return [];
+    return [{ key: `MANUAL-${id}`, kind: "MANUAL", name: DEVICE_NAME[id], status: `công suất ${shownPower(id, a.power, pumpMinOf(state))} %` }];
+  });
+  const RANK = { SCHEDULE: 0, RULE: 1 } as const; // same order as the automation: Manual › Schedule › Rule
+  const running: Item[] = [...state.running].sort((a, b) => RANK[a.kind] - RANK[b.kind]).map((r) => ({ key: `${r.kind}-${r.id}`, kind: r.kind, name: r.name, status: `đang bật ${devices(r.actuators)}` }));
+  const isRunning = (kind: Item["kind"], id: number) => state.running.some((r) => r.kind === kind && r.id === id);
+  const waiting: Item[] = [
+    ...(schedules.data?.data ?? []).filter((s) => s.isEnabled && !isRunning("SCHEDULE", s.id)).map((s): Item => ({
+      key: `SCHEDULE-${s.id}`, kind: "SCHEDULE", name: s.name,
+      status: `chờ ${s.days.length === 7 ? "mỗi ngày" : s.days.map((d) => DAY[d]).join(", ")}, ${s.start} – ${s.end}`,
+    })),
+    ...(rules.data?.data ?? []).filter((r) => r.isEnabled && !isRunning("RULE", r.id)).map((r): Item => {
+      const unit = r.metric === "HUMIDITY" ? " %" : " °C";
+      return { key: `RULE-${r.id}`, kind: "RULE", name: r.name, status: `chờ ${r.metric === "HUMIDITY" ? "độ ẩm" : "nhiệt độ"} ${r.onWhen === "BELOW" ? "dưới" : "trên"} ${number(r.onAt, r.onAt % 1 ? 1 : 0)}${unit}` };
+    }),
+  ];
+  const items = [...manual, ...running, ...waiting];
+  const isLoaded = rules.data !== null && schedules.data !== null;
   return (
-    <section aria-label="Thiết bị">
-      <ul className="devices">
-        {row("pump", <Waves aria-hidden className={a?.pump.isOn && isCurrent ? "is-water" : ""} />, "Bơm phun sương")}
-        {row("ceilingLight", <Lightbulb aria-hidden className={a?.ceilingLight.isOn && isCurrent ? "is-light" : ""} />, "Đèn trần")}
-      </ul>
-      <h3 className="running-head">Đang chạy</h3>
-      {state.running.length === 0 ? <p className="raw running-none">Không có luật hay lịch nào đang chạy.</p> : (
-        <ul className="running" aria-label="Luật và lịch đang chạy">
-          {state.running.slice(0, 3).map((r) => (
-            <li key={`${r.kind}-${r.id}`}>
-              {r.kind === "RULE" ? <ListChecks aria-hidden /> : <CalendarClock aria-hidden />}
-              <div><strong>{r.name}</strong><span>{r.kind === "RULE" ? "Luật" : "Lịch"} · {r.actuators.map((a) => (a === "pump" ? "bơm" : "đèn trần")).join(", ")}</span></div>
+    <section aria-labelledby="dang-chay">
+      <h2 id="dang-chay" className="running-head">Đang chạy</h2>
+      {items.length === 0 ? (isLoaded && <p className="raw">Không có thiết bị, yêu cầu nào đang bật.</p>) : (
+        <ul className="running" aria-label="Những gì đang bật">
+          {items.map((r) => (
+            <li key={r.key}>
+              {r.kind === "MANUAL" ? <Hand aria-hidden /> : r.kind === "RULE" ? <ListChecks aria-hidden /> : <CalendarClock aria-hidden />}
+              <div title={`${r.name} – ${r.status}`}><strong>{r.name}</strong><span>{KIND[r.kind]} · {r.status}</span></div>
             </li>
           ))}
         </ul>
       )}
-      <Link href="/dieu-khien" className="button plain">Mở bảng điều khiển</Link>
     </section>
   );
 }
@@ -150,11 +173,10 @@ function Recent({ state }: { state: SystemState }) {
           {RANGES.map(([label, ms]) => <label key={ms}><input type="radio" name="gan-day" checked={span === ms} onChange={() => { setPoints([]); setSpan(ms); }} /><span>{label}</span></label>)}
         </fieldset>
         {canAdmin && <ReportPeriod state={state} />}
-        <Link href="/lich-su">Xem lịch sử</Link>
       </div>
       <div className="charts">
-        <TimeChart title="Nhiệt độ" unit="°C" color="var(--temperature)" minSpan={4} points={points.map((p) => toChart(p, "temperature"))} {...range} />
-        <TimeChart title="Độ ẩm" unit="%" color="var(--humidity)" minSpan={10} points={points.map((p) => toChart(p, "humidity"))} {...range} />
+        <TimeChart title="Nhiệt độ" unit="°C" color="var(--temperature)" scale={FULL} height={250} fill minSpan={4} points={points.map((p) => toChart(p, "temperature"))} {...range} />
+        <TimeChart title="Độ ẩm" unit="%" color="var(--humidity)" scale={FULL} height={250} fill minSpan={10} points={points.map((p) => toChart(p, "humidity"))} {...range} />
       </div>
       {!isRaw && <p className="hint">Mỗi điểm là trung bình một phút.</p>}
     </section>

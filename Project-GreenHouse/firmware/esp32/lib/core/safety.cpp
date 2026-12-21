@@ -56,6 +56,8 @@ Ack Safety::setPump(const Command& c, uint32_t now, bool sensorValid) {
     return Ack{};  // already off, or FAULT (which keeps it off anyway)
   }
   if (pump_.state == PumpState::FAULT) return Ack{AckStatus::REJECTED, Reason::FAULT, -1};
+  // A renewal keeps a running pump going; it never starts one whose Lease already ended (the connection was lost meanwhile).
+  if (c.renew && pump_.state != PumpState::RUNNING) return Ack{AckStatus::REJECTED, Reason::LEASE_ENDED, -1};
   if (!sensorValid) return Ack{AckStatus::REJECTED, Reason::SENSOR_INVALID, -1};
   // Only the Rules wait for the Cooldown; a person may start the pump again at once (decided 2026-12-19).
   if (pump_.state == PumpState::STOPPED && c.source != Source::MANUAL && coolingAt(now)) {
@@ -67,12 +69,13 @@ Ack Safety::setPump(const Command& c, uint32_t now, bool sensorValid) {
   const bool starting = pump_.state == PumpState::STOPPED;
   if (starting) {
     pump_.state = PumpState::RUNNING;
-    pump_.startedMs = now;  // the Run Limit clock; never restarted by a new power or a renewal
+    pump_.startedMs = now;  // the Run Limit clock (Rules and Schedules only); never restarted by a new power or a renewal
     pump_.cooling = false;
   }
   pump_.power = power;
   pump_.source = c.source;
-  pump_.hasLease = c.source != Source::MANUAL && c.leaseS > 0;
+  // Any "on" may carry a Lease; a person's run has one too since 2026-12-20, renewed by the server while it stays on.
+  pump_.hasLease = c.leaseS > 0;
   pump_.leaseEndMs = now + c.leaseS * 1000u;
   if (starting) emit(Level::INFO, "ACTUATOR_CHANGED", Actuator::PUMP, true, true, "pump on %d %% (%s)", power, sourceText(c.source)).quiet = c.quiet;
   return Ack{};
@@ -85,9 +88,10 @@ Ack Safety::setLight(const Command& c, uint32_t now) {
     if (wasOn) emit(Level::INFO, "ACTUATOR_CHANGED", Actuator::LIGHT, true, true, "ceiling light off (%s)", sourceText(c.source)).quiet = c.quiet;
     return Ack{};
   }
+  if (c.renew && !wasOn) return Ack{AckStatus::REJECTED, Reason::LEASE_ENDED, -1};
   light_.power = c.power;
   light_.source = c.source;
-  light_.hasLease = c.source != Source::MANUAL && c.leaseS > 0;
+  light_.hasLease = c.leaseS > 0;
   light_.leaseEndMs = now + c.leaseS * 1000u;
   if (!wasOn) emit(Level::INFO, "ACTUATOR_CHANGED", Actuator::LIGHT, true, true, "ceiling light on %d %% (%s)", c.power, sourceText(c.source)).quiet = c.quiet;
   return Ack{};
@@ -116,6 +120,8 @@ Ack Safety::setConfig(const Command& c) {
 // ---------------------------------------------------------------- Time
 
 void Safety::tick(uint32_t now, bool sensorValid, bool brokerUp) {
+  // A finished Cooldown is forgotten at once: reached() only holds for 24 days, after which it would read as cooling again.
+  if (pump_.cooling && reached(now, pump_.cooldownEndMs)) pump_.cooling = false;
   // Pump
   if (pump_.state == PumpState::RUNNING) {
     if (!sensorValid) {
@@ -126,7 +132,7 @@ void Safety::tick(uint32_t now, bool sensorValid, bool brokerUp) {
       pump_.faultReason = Reason::SENSOR_INVALID;
       pump_.causeCleared = false;
       emit(Level::ERROR, "PUMP_FAULT", Actuator::PUMP, true, true, "pump stopped: no valid reading");
-    } else if (reached(now, pump_.startedMs + settings_.runLimitS * 1000u)) {
+    } else if (pump_.source != Source::MANUAL && reached(now, pump_.startedMs + settings_.runLimitS * 1000u)) {
       stopPump(now);
       emit(Level::WARN, "PUMP_RUN_LIMIT", Actuator::PUMP, true, true, "pump stopped after %d s", settings_.runLimitS);
     } else if (pump_.hasLease && reached(now, pump_.leaseEndMs)) {
@@ -154,7 +160,9 @@ void Safety::tick(uint32_t now, bool sensorValid, bool brokerUp) {
     emit(Level::WARN, "LEASE_EXPIRED", Actuator::LIGHT, true, true, "ceiling light lease ended without renewal");
   }
 
-  // Failsafe: only automatic outputs; a person's light stays, a person's pump ends at its Run Limit.
+  // Failsafe: the Node knows at once it has lost the broker, so automatic outputs go off after 30 s, a limit the Node
+  // keeps itself whatever the server sent. A person's outputs end with their Lease; with the broker up but the server
+  // gone, the Leases (check period + 15 s) are what switch everything off.
   if (brokerUp) {
     everConnected_ = true;
     brokerDown_ = false;
@@ -189,7 +197,7 @@ ActuatorsView Safety::view(uint32_t now) const {
     v.pump.power = pump_.power;
     v.pump.isOn = true;
     v.pump.source = pump_.source;
-    v.pump.runRemainingMs = remaining(now, pump_.startedMs + settings_.runLimitS * 1000u);
+    if (pump_.source != Source::MANUAL) v.pump.runRemainingMs = remaining(now, pump_.startedMs + settings_.runLimitS * 1000u);
     if (pump_.hasLease) v.pump.leaseRemainingMs = static_cast<int32_t>(remaining(now, pump_.leaseEndMs));
   }
   if (pump_.state == PumpState::STOPPED && coolingAt(now)) v.pump.cooldownRemainingMs = remaining(now, pump_.cooldownEndMs);

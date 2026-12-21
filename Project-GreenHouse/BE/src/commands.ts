@@ -48,6 +48,8 @@ export class Commands {
       ...(type === "SET_ACTUATOR" || type === "STOP_ALL" ? { source: origin.source } : {}),
       ...(origin.leaseS === undefined ? {} : { leaseS: origin.leaseS }),
       ...(origin.quiet ? { quiet: true } : {}),
+      // A renewal never switches on a device the Node already turned off (its Lease ended while the link was down).
+      ...(origin.isRenewal && request.type === "SET_ACTUATOR" && request.power > 0 ? { renew: true } : {}),
       expiresAt: now + COMMAND_LIFETIME_MS,
     });
     this.#onChange(record);

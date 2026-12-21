@@ -33,6 +33,16 @@ export function usualGap(points: readonly ChartPoint[]): number {
   return 3 * Math.max(gaps[gaps.length >> 1] ?? 60_000, 5_000);
 }
 
+/** A fixed scale, ticks every 20; widened by a step when a value falls outside it, so no point is cut off. */
+export function fixedAxis(values: readonly number[], [low, high]: readonly [number, number]): { min: number; max: number; ticks: number[] } {
+  const step = 20;
+  const min = Math.min(low, Math.floor(Math.min(...values, low) / step) * step);
+  const max = Math.max(high, Math.ceil(Math.max(...values, high) / step) * step);
+  const ticks: number[] = [];
+  for (let v = min; v <= max; v += step) ticks.push(v);
+  return { min, max, ticks };
+}
+
 const STEPS = [0.5, 1, 2, 5, 10, 20, 50];
 export function valueAxis(values: readonly number[], minSpan: number): { min: number; max: number; ticks: number[] } {
   const low = values.length ? values.reduce((a, b) => Math.min(a, b)) : 0;

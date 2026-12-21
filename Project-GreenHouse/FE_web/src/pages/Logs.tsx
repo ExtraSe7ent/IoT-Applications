@@ -19,20 +19,44 @@ function inputsText(d: DecisionEntry): string {
   else if (i.metric) parts.push("không có số đo dùng được");
   if (typeof i.onAt === "number") parts.push(`ngưỡng bật ${i.onAt}, ngưỡng tắt ${i.offAt} ${unit}`);
   if (typeof i.burstS === "number") parts.push(`chạy ${i.burstS} giây rồi nghỉ ${i.restS} giây`);
-  if (typeof i.baseline === "number") parts.push(`trước đợt đầu ${number(i.baseline)} %`);
+  if (typeof i.baseline === "number") parts.push(`trước lượt đầu ${number(i.baseline)} %`);
   if (typeof i.start === "string") parts.push(`khung giờ ${formatDateTime(i.start)} đến ${formatDateTime(String(i.end))}`);
   return parts.join("; ");
 }
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const VERB: Record<string, string> = { POST: "Thêm", PATCH: "Sửa", PUT: "Đổi", DELETE: "Xóa", GET: "Xem" };
-const THING: [RegExp, string][] = [[/\/sessions$/, "Đăng nhập"], [/\/sessions\/current$/, "Đăng xuất"], [/\/commands$/, "Gửi lệnh"], [/\/mode$/, "Trả về tự động"], [/\/live$/, "Mở kênh trực tiếp"]];
+const THING: [RegExp, string][] = [[/\/sessions$/, "Đăng nhập"], [/\/sessions\/current$/, "Đăng xuất"], [/\/commands$/, "Gửi lệnh"], [/\/mode$/, "Trả về tự động"], [/\/live$/, "Mở kênh trực tiếp"], [/\/maintenance$/, "Đổi khóa bảo trì"]];
+const SPECIAL: Record<string, string> = { MAINTENANCE_ON: "Bật khóa bảo trì", MAINTENANCE_OFF: "Tắt khóa bảo trì" };
 const RESOURCE: [string, string][] = [["/rules", "luật"], ["/schedules", "lịch"], ["/users", "tài khoản"], ["/settings", "cài đặt máy chủ"], ["/audit", "nhật ký này"], ["/rejected-messages", "bản tin bị loại"]];
-/** "POST /api/rules" → "Thêm luật"; anything unknown stays as it was recorded. */
-function actionText(action: string): string {
-  const [method = "", path = ""] = action.split(" ");
+/** The recorded detail as an object, or null when it is not one (older or cut-off rows). */
+function detailOf(a: AuditEntry): Record<string, unknown> | null {
+  try { const d: unknown = JSON.parse(a.detail ?? ""); return d && typeof d === "object" && !Array.isArray(d) ? d as Record<string, unknown> : null; } catch { return null; }
+}
+/** A change that only flipped the on/off switch of a Rule or Schedule. */
+const isSwitch = (d: Record<string, unknown>) => typeof d.isEnabled === "boolean" && Object.keys(d).every((k) => ["id", "name", "isEnabled"].includes(k));
+/** "POST /api/rules" → "Thêm luật", a bare switch → "Bật luật"; anything unknown stays as it was recorded. */
+function actionText(a: AuditEntry): string {
+  if (SPECIAL[a.action]) return SPECIAL[a.action]!;
+  const [method = "", path = ""] = a.action.split(" ");
   const whole = THING.find(([r]) => r.test(path))?.[1];
   const resource = RESOURCE.find(([r]) => path.includes(r))?.[1];
-  return whole ?? (resource && VERB[method] ? `${VERB[method]} ${resource}` : action);
+  const d = detailOf(a);
+  if (method === "PATCH" && resource && d && isSwitch(d)) return `${d.isEnabled ? "Bật" : "Tắt"} ${resource}`;
+  return whole ?? (resource && VERB[method] ? `${VERB[method]} ${resource}` : a.action);
+}
+/** Which Rule or Schedule a row is about: “name” (số id). Rows written before names were recorded show the number only. */
+function subjectText(a: AuditEntry): string | null {
+  const kind = a.action.includes("/rules") ? "Luật" : a.action.includes("/schedules") ? "Lịch" : null;
+  const d = detailOf(a);
+  if (!kind || !d || (d.id === undefined && typeof d.name !== "string")) return null;
+  const name = typeof d.name === "string" ? `“${d.name}”` : "";
+  const id = d.id === undefined ? "" : name ? `(số ${String(d.id)})` : `số ${String(d.id)}`;
+  return [kind, name, id].filter(Boolean).join(" ");
+}
+function AuditDetail({ entry }: { entry: AuditEntry }) {
+  const subject = subjectText(entry);
+  if (!subject) return <code className="long">{entry.detail}</code>;
+  return <><span>{subject}</span><details><summary className="hint">Dữ liệu gửi</summary><code className="long">{entry.detail}</code></details></>;
 }
 const id8 = (id: string) => <code title={id}>{id.slice(0, 8)}</code>;
 
@@ -59,9 +83,9 @@ const TABS: Tab[] = [
   { id: "kiem-toan", label: "Ai đã làm gì", isAdmin: true, view: <Log<AuditEntry> key="a" path="/audit" empty="Chưa có gì." columns={[
     { head: "Lúc", cell: (a) => formatDateTime(a.at) },
     { head: "Tài khoản", cell: (a) => a.username ?? "Chưa đăng nhập" },
-    { head: "Việc", cell: (a) => <span title={a.action}>{actionText(a.action)}</span> },
+    { head: "Việc", cell: (a) => <span title={a.action}>{actionText(a)}</span> },
     { head: "Kết quả", cell: (a) => <strong>{a.result === "OK" ? "Đã làm" : "Bị chặn"}</strong> },
-    { head: "Chi tiết", cell: (a) => <code className="long">{a.detail}</code> },
+    { head: "Chi tiết", cell: (a) => <AuditDetail entry={a} /> },
     { head: "Địa chỉ", cell: (a) => a.ip },
   ]} /> },
   { id: "bi-loai", label: "Bản tin bị loại", isAdmin: true, view: <Log<RejectedMessage> key="r" path="/rejected-messages" empty="Chưa có bản tin nào sai quy định." columns={[

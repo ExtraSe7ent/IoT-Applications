@@ -15,7 +15,9 @@ export const LIMITS = {
   runLimitS: { min: 5, max: 600 },
   /** Pump rest between two automatic runs; a person switching by hand never waits for it (decided 2026-12-19). */
   cooldownS: { min: 1, max: 120 },
-  leaseS: { min: 30, max: 300 },
+  leaseS: { min: 10, max: 3615 },
+  /** How often the server checks in on a device a person switched on; the admin's choice (decided 2026-12-20). */
+  connectionCheckS: { min: 10, max: 3600 },
   /** Bursts: at least 1 s, no limit the user sees; one day only keeps the numbers sane. The run limit still caps a run. */
   burstS: { min: 1, max: 86_400 },
   restS: { min: 1, max: 86_400 },
@@ -23,4 +25,6 @@ export const LIMITS = {
 
 /** The smallest allowed distance between the two limits of a Threshold Rule. */
 export const MIN_BAND = { HUMIDITY: 2, TEMPERATURE: 1 } as const;
+/** A person's "on" lasts one check period plus this, so a check that arrives a little late never switches it off. */
+export const CHECK_GRACE_S = 15;
 export const BURST_DEFAULTS = { burstS: 15, restS: 300 } as const;

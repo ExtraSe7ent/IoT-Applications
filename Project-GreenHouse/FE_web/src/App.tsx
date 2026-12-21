@@ -47,7 +47,7 @@ function Gate() {
               <Route path="/luat" component={Rules} />
               <Route path="/lich" component={Schedules} />
               <Route path="/lich-su" component={History} />
-              <Route path="/nhat-ky" component={Logs} />
+              {me.role === "ADMIN" && <Route path="/nhat-ky" component={Logs} />}
               <Route path="/them">{() => <More onLogout={() => setMe(null)} />}</Route>
               {me.role === "ADMIN" && <Route path="/quan-tri" component={Admin} />}
               <Route><Redirect to="/" /></Route>

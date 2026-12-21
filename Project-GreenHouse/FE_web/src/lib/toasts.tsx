@@ -44,7 +44,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <li key={t.id} className={`toast toast-${t.tone}`}>
         <Icon aria-hidden className={t.tone === "busy" ? "spin" : undefined} />
         <div>
-          <p className="toast-title">{t.title}</p>
+          <p className="toast-title">{t.title}{t.tone === "ok" && <span className="sr-only">: đã xong</span>}{t.tone === "busy" && <span className="sr-only">: đang gửi</span>}</p>
           {t.detail && <p>{t.detail}</p>}
           {t.action && <button type="button" className="button small" onClick={() => { t.action!.run(); dismiss(t.id); }}>{t.action.label}</button>}
         </div>

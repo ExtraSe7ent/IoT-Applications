@@ -24,8 +24,11 @@ export class Ingest {
 
   constructor(store: Store, clock: Clock, link: NodeLink, commands: Commands, out: IngestEvents) {
     this.#store = store; this.#clock = clock; this.#link = link; this.#commands = commands; this.#out = out;
-    // Continue the filter where it stopped before a restart.
-    for (const r of store.recentReadings(link.nodeId, 30)) {
+    // Continue the filter where it stopped before a restart, but only after a short break: readings older than the
+    // stale limit say nothing about the air now, and judging fresh readings against them flags them SUSPECT.
+    const recent = store.recentReadings(link.nodeId, 30);
+    const isFresh = recent.length > 0 && clock.now() - recent.at(-1)!.measuredAt <= store.settings().staleS * 1000;
+    for (const r of isFresh ? recent : []) {
       for (const m of ["temperature", "humidity"] as const) {
         if (r[m].quality === "GOOD") this.#history[m] = { good: [...this.#history[m].good, r[m].raw!].slice(-5), spike: null };
         else this.#history[m] = { ...this.#history[m], spike: r[m].reason === "SPIKE" ? r[m].raw : null };

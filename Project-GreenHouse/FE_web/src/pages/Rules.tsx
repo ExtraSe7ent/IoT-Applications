@@ -1,4 +1,4 @@
-import type { ActuatorId, ThresholdRule, ThresholdRuleInput } from "@greenhouse/contract";
+import type { ActuatorId, ServerSettings, ThresholdRule, ThresholdRuleInput } from "@greenhouse/contract";
 import { BURST_DEFAULTS, MIN_BAND, SENSOR_RANGE } from "@greenhouse/contract/constants";
 import { BellOff, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -8,19 +8,20 @@ import { api } from "../lib/api.ts";
 import { useLive } from "../lib/live.tsx";
 import { pumpMinOf } from "../lib/power.ts";
 import { useCan } from "../lib/session.tsx";
-import { DEVICES, errorText, fieldErrors, limits, ruleSentence } from "../lib/text.ts";
+import { DEVICES, errorText, fieldErrors, limits, pausedText, ruleSentence } from "../lib/text.ts";
 import { formatDuration } from "../lib/time.ts";
 import { useToast } from "../lib/toasts.tsx";
 import { useApi } from "../lib/useApi.ts";
 
 export const VIEW_ONLY = "Tài khoản của bạn chỉ được xem. Hãy nhờ Quản trị cấp quyền Người vận hành.";
 
-/** "Mỗi đợt 10 giây, nghỉ 20 giây." for anything that runs the pump. */
+/** "Mỗi lượt 10 giây, nghỉ 20 giây." for anything that runs the pump. */
 export const burstText = (r: { burstS?: number | undefined; restS?: number | undefined }) =>
-  `Mỗi đợt ${formatDuration((r.burstS ?? BURST_DEFAULTS.burstS) * 1000)}, nghỉ ${formatDuration((r.restS ?? BURST_DEFAULTS.restS) * 1000)}.`;
+  `Mỗi lượt ${formatDuration((r.burstS ?? BURST_DEFAULTS.burstS) * 1000)}, nghỉ ${formatDuration((r.restS ?? BURST_DEFAULTS.restS) * 1000)}.`;
 
 export function Rules() {
   const list = useApi<{ data: ThresholdRule[] }>("/rules");
+  const settings = useApi<ServerSettings>("/settings").data;
   const { state } = useLive();
   const pumpMin = pumpMinOf(state);
   const blocked = useCan("OPERATOR") ? null : VIEW_ONLY;
@@ -39,10 +40,10 @@ export function Rules() {
 
   return (
     <>
-      <p className="lead">Mỗi luật có hai ngưỡng: qua ngưỡng này thì bật, tới ngưỡng kia mới tắt. Khoảng ở giữa giúp thiết bị không bật tắt liên tục.</p>
+      <p className="lead">Mỗi luật có hai ngưỡng: qua ngưỡng này thì bật, tới ngưỡng kia mới tắt.</p>
       {editing === "NEW"
         ? <RuleForm rule={null} taken={takenBy(null)} onClose={close} />
-        : !editing && <Action tone="primary" blocked={blocked ?? (isFull ? "Bơm và đèn đều đã có luật. Mỗi thiết bị chỉ có một luật theo ngưỡng, hãy sửa luật đang có." : null)} onClick={() => setEditing("NEW")}><Plus aria-hidden />Thêm luật</Action>}
+        : !editing && <Action tone="primary" blocked={blocked ?? (isFull ? "Mọi thiết bị đều đã có luật. Mỗi thiết bị chỉ có một luật tự động theo ngưỡng, hãy sửa luật đang có." : null)} onClick={() => setEditing("NEW")}><Plus aria-hidden />Thêm luật</Action>}
       <Status isLoading={list.isLoading} error={list.error} isEmpty={!rules.length} retry={list.reload} empty={<p>Chưa có luật nào. Ví dụ: khi độ ẩm dưới 60 % thì bật bơm, lên tới 65 % thì tắt.</p>} />
       <ul className="rules">
         {rules.map((r) => (editing !== "NEW" && editing?.id === r.id
@@ -53,7 +54,7 @@ export function Rules() {
               <p>{ruleSentence(r, pumpMin)}</p>
               {r.targets.some((t) => t.actuator === "pump") && <p className="hint">{burstText(r)}</p>}
               {!r.chime && <p className="hint quiet"><BellOff aria-hidden />Không kêu khi chạy</p>}
-              {r.pausedReason && <p className="notice">Đang tạm dừng: 3 đợt bơm liên tiếp mà độ ẩm không tăng được 2 %. Kiểm tra nước và vòi phun rồi bật lại công tắc ở trên.</p>}
+              {r.pausedReason && <p className="notice">{pausedText(r.pausedReason, settings)}</p>}
               <div className="row">
                 <Action blocked={blocked} className="small" onClick={() => setEditing(r)}><Pencil aria-hidden />Sửa</Action>
                 <Action blocked={blocked} className="small" onClick={() => setDeleting(r)}><Trash2 aria-hidden />Xóa</Action>
@@ -72,7 +73,8 @@ function RuleForm({ rule, taken, onClose }: { rule: ThresholdRule | null; taken:
   const toast = useToast();
   const start = rule ? limits(rule) : { low: 60, high: 65 };
   const [f, setF] = useState({
-    name: rule?.name ?? "", targets: draftOf(rule?.targets, pumpMin, DEVICES.find((id) => !taken[id]) ?? "pump"), metric: rule?.metric ?? ("HUMIDITY" as const), onWhen: rule?.onWhen ?? ("BELOW" as const),
+    name: rule?.name ?? "", // A new Rule starts with nothing chosen: no device, nothing watched (2026-12-20).
+    targets: draftOf(rule?.targets, pumpMin, null), metric: (rule?.metric ?? null) as ThresholdRule["metric"] | null, onWhen: rule?.onWhen ?? ("BELOW" as const),
     low: String(start.low), high: String(start.high), burstS: String(rule?.burstS ?? BURST_DEFAULTS.burstS), restS: String(rule?.restS ?? BURST_DEFAULTS.restS), chime: rule?.chime ?? true,
   });
   const [error, setError] = useState<unknown>(null);
@@ -83,40 +85,49 @@ function RuleForm({ rule, taken, onClose }: { rule: ThresholdRule | null; taken:
   const isHumidity = f.metric === "HUMIDITY";
   const unit = isHumidity ? "%" : "°C";
   const range = SENSOR_RANGE[isHumidity ? "humidity" : "temperature"];
-  const band = MIN_BAND[f.metric];
+  const band = f.metric ? MIN_BAND[f.metric] : 0;
   const isBelow = f.onWhen === "BELOW";
+  const outOfRange = (v: string) => (v.trim() !== "" && Number(v) >= range.min && Number(v) <= range.max ? undefined : `Từ ${range.min} đến ${range.max} ${unit}`);
+  const powerError = DEVICES.some((id) => { const v = f.targets[id]; return v !== null && !(/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 100); })
+    ? "Công suất từ 1 đến 100 %." : undefined;
+  const lowError = outOfRange(f.low);
+  const highError = outOfRange(f.high);
   const body: ThresholdRuleInput = {
-    name: f.name, isEnabled: rule?.isEnabled ?? true, targets, chime: f.chime, metric: f.metric, onWhen: f.onWhen,
+    name: f.name, isEnabled: rule?.isEnabled ?? true, targets, chime: f.chime, metric: f.metric ?? "HUMIDITY", onWhen: f.onWhen,
     onAt: Number(isBelow ? f.low : f.high), offAt: Number(isBelow ? f.high : f.low), ...(hasPump ? { burstS: Number(f.burstS), restS: Number(f.restS) } : {}),
   };
   const isBandOk = Number(f.high) - Number(f.low) >= band;
-  const problem = !targets.length ? "Chọn ít nhất một thiết bị." : !isBandOk ? `Ngưỡng trên phải cao hơn ngưỡng dưới ít nhất ${band} ${unit}.` : null;
+  const problem = !targets.length ? "Chọn ít nhất một thiết bị." : !f.metric ? "Chọn theo dõi độ ẩm hay nhiệt độ." : !isBandOk ? `Ngưỡng trên phải cao hơn ngưỡng dưới ít nhất ${band} ${unit}.` : null;
   const errors = fieldErrors(error);
   const title = rule ? "Sửa luật" : "Thêm luật";
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    const blocked = powerError ?? (f.metric && (lowError || highError) ? `Ngưỡng phải ${(lowError ?? highError ?? "").toLowerCase()}.` : problem);
+    if (blocked) { toast({ tone: "bad", title: "Chưa lưu được luật", detail: blocked }); return; }
     setIsBusy(true); setError(null);
     api(rule ? `/rules/${rule.id}` : "/rules", rule ? "PATCH" : "POST", body).then(
       () => { toast({ tone: "ok", title: `Đã lưu luật “${f.name}”` }); onClose(true); },
       (x: unknown) => { setError(x); setIsBusy(false); toast({ tone: "bad", title: "Chưa lưu được luật", detail: errorText(x) }); },
     );
   };
-  const choice = <T extends string>(label: string, value: T, options: [T, string][], onChange: (v: T) => void) => (
+  const choice = <T extends string>(label: string, value: T | null, options: [T, string][], onChange: (v: T) => void) => (
     <fieldset className="choice"><legend>{label}</legend>{options.map(([v, text]) => <label key={v}><input type="radio" name={label} checked={v === value} onChange={() => onChange(v)} /><span>{text}</span></label>)}</fieldset>
   );
   return (
-    <form className="panel form" onSubmit={submit} aria-label={title}>
+    <form className="panel form" onSubmit={submit} aria-label={title} noValidate>
       <div className="form-head"><BackButton onClick={() => onClose(false)} /><h2>{title}</h2></div>
       <div className="form-body">
         <div className="form-main">
           <Field label="Tên luật" error={errors.name}>{(p) => <input {...p} required maxLength={60} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Giữ ẩm cho cây" />}</Field>
-          <TargetsField draft={f.targets} taken={taken} onChange={(t: TargetDraft) => set({ targets: t })} error={errors.targets ?? errors.power} />
+          <TargetsField draft={f.targets} taken={taken} onChange={(t: TargetDraft) => set({ targets: t })} error={powerError ?? errors.targets ?? errors.power} />
           {choice("Theo dõi", f.metric, [["HUMIDITY", "Độ ẩm"], ["TEMPERATURE", "Nhiệt độ"]], (metric) => set(metric === "HUMIDITY" ? { metric, onWhen: "BELOW", low: "60", high: "65" } : { metric, onWhen: "ABOVE", low: "30", high: "32" }))}
+          {f.metric && <>
           {choice("Bật khi", f.onWhen, [["BELOW", "Xuống dưới ngưỡng dưới"], ["ABOVE", "Lên trên ngưỡng trên"]], (onWhen) => set({ onWhen }))}
           <div className="grid2">
-            <Field label={`Ngưỡng dưới (${unit})`} hint={isBelow ? "Dưới mức này thì bật" : "Xuống tới mức này thì tắt"} error={errors[isBelow ? "onAt" : "offAt"]}>{(p) => <input {...p} type="number" inputMode="decimal" step="0.5" min={range.min} max={range.max} required value={f.low} onChange={(e) => set({ low: e.target.value })} />}</Field>
-            <Field label={`Ngưỡng trên (${unit})`} hint={isBelow ? "Lên tới mức này thì tắt" : "Trên mức này thì bật"} error={errors[isBelow ? "offAt" : "onAt"]}>{(p) => <input {...p} type="number" inputMode="decimal" step="0.5" min={range.min} max={range.max} required value={f.high} onChange={(e) => set({ high: e.target.value })} />}</Field>
+            <Field label={`Ngưỡng dưới (${unit})`} hint={isBelow ? "Dưới mức này thì bật" : "Xuống tới mức này thì tắt"} error={lowError ?? errors[isBelow ? "onAt" : "offAt"]}>{(p) => <input {...p} type="number" inputMode="decimal" step="0.5" min={range.min} max={range.max} required value={f.low} onChange={(e) => set({ low: e.target.value })} />}</Field>
+            <Field label={`Ngưỡng trên (${unit})`} hint={isBelow ? "Lên tới mức này thì tắt" : "Trên mức này thì bật"} error={highError ?? errors[isBelow ? "offAt" : "onAt"]}>{(p) => <input {...p} type="number" inputMode="decimal" step="0.5" min={range.min} max={range.max} required value={f.high} onChange={(e) => set({ high: e.target.value })} />}</Field>
           </div>
+          </>}
           {hasPump && <BurstFields burstS={f.burstS} restS={f.restS} onChange={set} errors={errors} node={state?.nodeSettings ?? null} />}
         </div>
         <div className="form-side">

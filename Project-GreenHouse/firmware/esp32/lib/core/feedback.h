@@ -1,4 +1,4 @@
-// What people see and hear on the board (CONTRACT §2.6): Chimes, Status LEDs, Board Display pages.
+// What people see and hear on the board (CONTRACT §2.6): Chimes, Status LEDs, the Board Display.
 // Pure: it says which tone, which LEDs, which two lines; the hardware adapters only copy that out.
 #pragma once
 #include "safety.h"
@@ -40,35 +40,13 @@ struct Lines {
   char bottom[17];
 };
 
+// The owner's choice (2026-12-21): the screen shows the Reading only, no pages, events or alerts
+// (the web, the LEDs and the buzzer carry those).
 struct ScreenState {
   bool hasSample = false;
   Sample sample;
-  bool clockOk = false;
-  int hour = 0, minute = 0;  // Vietnam time
-  ActuatorsView actuators;
-  bool wifiUp = false;
-  int rssi = 0;
-  bool brokerUp = false;
-  bool sensorAlert = false;
-  bool pumpFault = false;
 };
 
-class Display {
- public:
-  static constexpr uint32_t PAGE_MS = 4000;
-  static constexpr uint32_t FLASH_MS = 5000;
-
-  // Show an event for 5 s instead of the pages, using `a` as it is after the event.
-  // Returns false when the event has no screen.
-  bool flash(const NodeEvent& e, const ActuatorsView& a, uint32_t now);
-  void flashText(const char* top, const char* bottom, uint32_t nowMs);
-  // An alert stays until it clears; otherwise an event flash; otherwise pages every 4 s.
-  Lines compose(const ScreenState& s, uint32_t nowMs) const;
-
- private:
-  Lines flash_ = {};
-  bool flashing_ = false;
-  uint32_t flashAt_ = 0;
-};
+Lines compose(const ScreenState& s);
 
 }  // namespace gh

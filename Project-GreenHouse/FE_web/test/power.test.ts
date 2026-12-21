@@ -7,6 +7,9 @@ describe("pump power as people see it", () => {
     expect([1, 25, 50, 75, 100].map((d) => toPower(d, 60))).toEqual([60, 70, 80, 90, 100]);
     expect(toPower(0, 60)).toBe(0);
   });
+  it("never turns an \"on\" into off, even when the admin set the pump's minimum to 0", () => {
+    expect([1, 2, 100].map((d) => toPower(d, 0))).toEqual([1, 1, 100]);
+  });
   it("leaves the light as it is", () => {
     expect([1, 33, 100].map((d) => toPower(d, 1))).toEqual([1, 33, 100]);
     expect(toShown(33, 1)).toBe(33);

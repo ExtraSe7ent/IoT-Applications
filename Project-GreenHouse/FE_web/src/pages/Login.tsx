@@ -17,7 +17,7 @@ export function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   return (
     <main className="login">
       <form onSubmit={submit}>
-        <p className="brand"><img src="/icon.svg" alt="" width="40" height="40" />Nhà kính</p>
+        <p className="brand"><img src="/icon.svg" alt="" width="40" height="40" />Nhà kính thông minh</p>
         <h1>Đăng nhập</h1>
         <Field label="Tên đăng nhập">{(p) => <input {...p} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required />}</Field>
         <Field label="Mật khẩu">{(p) => <input {...p} name="password" type="password" autoComplete="current-password" required />}</Field>

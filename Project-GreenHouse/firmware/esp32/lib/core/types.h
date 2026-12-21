@@ -16,7 +16,7 @@ enum class Level : uint8_t { INFO, WARN, ERROR };
 // §2.4 reasons. NONE = no reason (APPLIED / DUPLICATE).
 enum class Reason : uint8_t {
   NONE, COOLDOWN, FAULT, SENSOR_INVALID, LEASE_REQUIRED, EXPIRED, INVALID_VALUE,
-  UNKNOWN_ACTUATOR, UNKNOWN_COMMAND, MALFORMED,
+  UNKNOWN_ACTUATOR, UNKNOWN_COMMAND, MALFORMED, LEASE_ENDED,
 };
 
 constexpr size_t CMD_ID_MAX = 64;  // ack schema: 1–64 characters
@@ -44,6 +44,7 @@ struct Command {
   Source source = Source::MANUAL;
   uint16_t leaseS = 0;  // 0 = no lease
   bool quiet = false;   // the Rule that sent it wants no on/off chime
+  bool renew = false;   // the server renewing its Lease: applied only while the device is still on
   // SET_CONFIG: only the fields that are present
   bool hasRunLimitS = false, hasCooldownS = false, hasPumpMinPower = false, hasChimesEnabled = false, hasReportPeriodS = false;
   Settings config;

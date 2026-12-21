@@ -7,6 +7,7 @@
       "actuator": "pump",
       "power": 60,
       "source": "MANUAL",
+      "leaseS": 105,
       "expiresAt": 1766050000000
     },
     "schedule-light": {
@@ -29,6 +30,18 @@
       "leaseS": 90,
       "expiresAt": 1766050000000,
       "quiet": true
+    },
+    "renewal-manual-pump": {
+      "v": 1,
+      "cmdId": "6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+      "type": "SET_ACTUATOR",
+      "actuator": "pump",
+      "power": 70,
+      "source": "MANUAL",
+      "leaseS": 105,
+      "expiresAt": 1766050000000,
+      "quiet": true,
+      "renew": true
     },
     "stop-all": {
       "v": 1,
@@ -60,6 +73,15 @@
       "actuator": "pump",
       "power": 60,
       "source": "RULE",
+      "expiresAt": 1766050000000
+    },
+    "manual-on-without-lease": {
+      "v": 1,
+      "cmdId": "6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+      "type": "SET_ACTUATOR",
+      "actuator": "ceilingLight",
+      "power": 50,
+      "source": "MANUAL",
       "expiresAt": 1766050000000
     },
     "power-over-100": {

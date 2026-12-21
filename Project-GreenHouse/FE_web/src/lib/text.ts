@@ -1,10 +1,10 @@
 // Every code the server or the Node can send, in plain Vietnamese.
-import type { ActuatorId, AlertCode, CommandRecord, CommandSource, Day, DecisionEntry, MetricValue, Role, ScheduleInput, Target, ThresholdRuleInput } from "@greenhouse/contract";
+import type { ActuatorId, AlertCode, CommandRecord, CommandSource, Day, DecisionEntry, MetricValue, PausedReason, Role, ScheduleInput, ServerSettings, Target, ThresholdRuleInput } from "@greenhouse/contract";
 import { ApiError } from "./api.ts";
 import { toShown } from "./power.ts";
 import { formatDuration } from "./time.ts";
 
-export const ACTUATOR: Record<ActuatorId, string> = { pump: "bơm", ceilingLight: "đèn trần" };
+export const ACTUATOR: Record<ActuatorId, string> = { pump: "bơm", ceilingLight: "đèn sưởi" };
 export const ROLE: Record<Role, string> = { VIEWER: "Người xem", OPERATOR: "Người vận hành", ADMIN: "Quản trị" };
 export const SOURCE: Record<CommandSource, string> = { MANUAL: "Người dùng", RULE: "Luật tự động", SCHEDULE: "Lịch hẹn giờ" };
 export const DAY: Record<Day, string> = { MON: "Thứ Hai", TUE: "Thứ Ba", WED: "Thứ Tư", THU: "Thứ Năm", FRI: "Thứ Sáu", SAT: "Thứ Bảy", SUN: "Chủ Nhật" };
@@ -15,21 +15,22 @@ export const ALERT: Record<AlertCode, { title: string; detail: string }> = {
   DATA_STALE: { title: "Dữ liệu đã cũ", detail: "Chưa có số đo mới trong thời gian cho phép. Đừng coi các số này là hiện tại." },
   SENSOR_FAULT: { title: "Cảm biến không cho số đo", detail: "Bơm bị khóa cho tới khi cảm biến đo lại được." },
   PUMP_FAULT: { title: "Bơm đang báo lỗi", detail: "Nhà kính đã tự tắt bơm để an toàn và sẽ tự mở khóa khi hết lỗi." },
-  RULE_NO_EFFECT: { title: "Luật đã tạm dừng vì bơm không có tác dụng", detail: "Ba đợt bơm liên tiếp mà độ ẩm không tăng được 2 %." },
+  RULE_NO_EFFECT: { title: "Đã tạm dừng vì bơm không có tác dụng", detail: "Bơm nhiều lượt liên tiếp mà độ ẩm không tăng lên. Kiểm tra nước và vòi phun rồi bật lại." },
+  RULE_NO_HEAT: { title: "Đã tạm dừng vì đèn sưởi không làm ấm", detail: "Đèn sưởi bật lâu mà nhiệt độ không tăng lên. Kiểm tra bóng đèn rồi bật lại." },
 };
 
 const REASON: Record<string, string> = {
   // why the Node refused
   COOLDOWN: "bơm đang nghỉ giữa hai lần chạy", FAULT: "bơm đang báo lỗi", SENSOR_INVALID: "cảm biến chưa có số đo hợp lệ nên không được bơm",
-  LEASE_REQUIRED: "lệnh tự động thiếu thời hạn", EXPIRED: "lệnh tới nơi quá muộn", INVALID_VALUE: "giá trị ngoài khoảng cho phép",
+  LEASE_REQUIRED: "lệnh tự động thiếu thời hạn", LEASE_ENDED: "thiết bị đã tự tắt vì mất kết nối trước khi được gia hạn", EXPIRED: "lệnh tới nơi quá muộn", INVALID_VALUE: "giá trị ngoài khoảng cho phép",
   UNKNOWN_ACTUATOR: "nhà kính không có thiết bị này", UNKNOWN_COMMAND: "nhà kính không hiểu lệnh này", MALFORMED: "lệnh bị lỗi định dạng",
   READ_ONLY_BRIDGE: "nhà kính đang chạy cầu nối thử (P0), chỉ gửi số đo, chưa nhận lệnh điều khiển",
   // why a Rule decided something
   BELOW_ON_LIMIT: "số đo xuống dưới ngưỡng dưới", ABOVE_ON_LIMIT: "số đo lên trên ngưỡng trên", IN_BAND_KEEPS_ON: "số đo ở giữa hai ngưỡng, đang chạy thì chạy tiếp",
   IN_BAND_STAYS_OFF: "số đo ở giữa hai ngưỡng, đang tắt thì vẫn tắt", REACHED_OFF_LIMIT: "số đo đã tới ngưỡng tắt", NOTHING_ACTIVE: "không có luật hay lịch nào cần chạy",
-  SCHEDULE_ACTIVE: "đang trong khung giờ của lịch", DATA_STALE: "số đo đã cũ nên không dùng để quyết định", BURST_END: "hết một đợt bơm, nghỉ trước đợt sau",
-  NO_EFFECT: "3 đợt bơm mà độ ẩm không tăng được 2 %", NODE_OFFLINE: "nhà kính chưa kết nối", MANUAL_MODE: "đang để người dùng điều khiển",
-  SERVER_WAS_OFF: "máy chủ tắt suốt khung giờ này",
+  SCHEDULE_ACTIVE: "đang trong khung giờ của lịch", DATA_STALE: "số đo đã cũ nên không dùng để quyết định", BURST_END: "hết một lượt bơm, nghỉ trước lượt sau",
+  NO_EFFECT: "bơm nhiều lượt mà độ ẩm không tăng lên", NODE_OFFLINE: "nhà kính chưa kết nối", MANUAL_MODE: "đang để người dùng điều khiển",
+  SERVER_WAS_OFF: "máy chủ tắt suốt khung giờ này", NO_HEAT: "đèn sưởi bật lâu mà nhiệt độ không tăng lên", WINDOW_ENDED: "hết khung giờ của lịch",
   // why a Reading is not good
   I2C_TIMEOUT: "mạch Uno không trả lời", SENSOR_ERROR: "cảm biến đọc lỗi", OUT_OF_RANGE: "ngoài dải đo của cảm biến", SPIKE: "nhảy vọt bất thường", NO_VALUE: "không có giá trị",
 };
@@ -40,7 +41,7 @@ export const OUTCOME: Record<CommandRecord["outcome"], string> = {
   LATE_CONFIRMED: "Đã thực hiện (báo muộn)", LATE_REJECTED: "Bị từ chối (báo muộn)",
 };
 export const DECISION: Record<DecisionEntry["outcome"], string> = {
-  ON: "Bật", OFF: "Tắt", KEEP: "Giữ nguyên", WAIT: "Chờ", BLOCKED: "Nhà kính từ chối", PAUSED: "Tạm dừng luật", MISSED: "Lỡ lịch",
+  ON: "Bật", OFF: "Tắt", KEEP: "Giữ nguyên", WAIT: "Chờ", BLOCKED: "Nhà kính từ chối", PAUSED: "Tạm dừng", MISSED: "Lỡ lịch", DONE: "Hoàn thành",
 };
 
 const EVENT: Record<string, string> = {
@@ -52,13 +53,29 @@ const EVENT: Record<string, string> = {
 };
 export const eventText = (code: string) => EVENT[code] ?? code;
 
+/** The admin's no-effect check in words: "3 lượt bơm liên tiếp mà độ ẩm không tăng được 2 %". */
+export const noEffectText = (bursts: number, rise: number) => `${bursts} lượt bơm liên tiếp mà độ ẩm không tăng được ${rise} %`;
+/** The admin's heater check in words: "đèn sưởi bật 10 phút mà nhiệt độ không tăng được 1 °C". */
+export const noHeatText = (minutes: number, rise: number) => `đèn sưởi bật ${minutes} phút mà nhiệt độ không tăng được ${rise} °C`;
+/** Why a Rule or Schedule was paused, and what to check, for its card. */
+export function pausedText(reason: PausedReason, s: ServerSettings | null | undefined): string {
+  if (reason === "NO_HEAT") return `Đang tạm dừng: ${s ? noHeatText(s.heatCheckMinutes, s.heatRise) : "đèn sưởi bật lâu mà nhiệt độ không tăng lên"}. Kiểm tra bóng đèn rồi bật lại công tắc ở trên.`;
+  return `Đang tạm dừng: ${s ? noEffectText(s.noEffectBursts, s.noEffectRise) : "bơm nhiều lượt liên tiếp mà độ ẩm không tăng lên"}. Kiểm tra nước và vòi phun rồi bật lại công tắc ở trên.`;
+}
+
 /** Power as people see it: the pump's real min–100 % is shown as 1–100 %. */
 export const shownPower = (id: ActuatorId, power: number, pumpMin: number) => (id === "pump" ? toShown(power, pumpMin) : power);
 
-export function describeCommand(c: Pick<CommandRecord, "type" | "actuator" | "power">, pumpMin: number): string {
+export function describeCommand(c: Pick<CommandRecord, "type" | "actuator" | "power"> & { config?: Record<string, unknown> | null }, pumpMin: number): string {
   if (c.type === "STOP_ALL") return "Dừng tất cả";
   if (c.type === "LOCATE") return "Phát tiếng để tìm nhà kính";
-  if (c.type === "SET_CONFIG") return "Lưu cài đặt nhà kính";
+  if (c.type === "SET_CONFIG") {
+    const period = c.config?.reportPeriodS;
+    const chimes = c.config?.chimesEnabled;
+    if (typeof period === "number") return `Đổi chu kỳ gửi số đo thành ${period} giây`;
+    if (typeof chimes === "boolean" && Object.keys(c.config!).every((k) => ["chimesEnabled", "type", "cmdId"].includes(k))) return chimes ? "Bật báo hiệu bằng còi" : "Tắt báo hiệu bằng còi";
+    return "Lưu cài đặt nhà kính";
+  }
   return c.power ? `Bật ${ACTUATOR[c.actuator!]} ${shownPower(c.actuator!, c.power, pumpMin)} %` : `Tắt ${ACTUATOR[c.actuator!]}`;
 }
 
@@ -80,7 +97,7 @@ export const number = (v: number, digits = 1) => v.toLocaleString("vi-VN", { min
 export const limits = (r: Pick<ThresholdRuleInput, "onWhen" | "onAt" | "offAt">) =>
   r.onWhen === "BELOW" ? { low: r.onAt, high: r.offAt } : { low: r.offAt, high: r.onAt };
 
-/** "bơm 25 % và đèn trần 80 %", pump first. */
+/** "bơm 25 % và đèn sưởi 80 %", pump first. */
 const targetsText = (targets: readonly Target[], pumpMin: number) => DEVICES.flatMap((id) => {
   const t = targets.find((x) => x.actuator === id);
   return t ? [`${ACTUATOR[id]} ${shownPower(id, t.power, pumpMin)} %`] : [];
@@ -100,8 +117,8 @@ export function scheduleSentence(s: ScheduleInput, pumpMin: number): string {
 }
 
 const FIELD: Record<string, string> = {
-  name: "Tên", power: "Công suất", onAt: "Ngưỡng", offAt: "Ngưỡng", burstS: "Thời gian mỗi đợt bơm", restS: "Thời gian nghỉ giữa các đợt", days: "Ngày", start: "Giờ bắt đầu", end: "Giờ kết thúc",
-  username: "Tên đăng nhập", password: "Mật khẩu", role: "Vai trò", holdOffMinutes: "Thời gian giữ thủ công", staleS: "Hạn dữ liệu cũ", temperatureOffset: "Hiệu chỉnh nhiệt độ",
+  name: "Tên", power: "Công suất", onAt: "Ngưỡng", offAt: "Ngưỡng", burstS: "Thời gian mỗi lượt bơm", restS: "Thời gian nghỉ giữa các lượt", days: "Ngày", start: "Giờ bắt đầu", end: "Giờ kết thúc",
+  username: "Tên đăng nhập", password: "Mật khẩu", role: "Vai trò", holdOffMinutes: "Thời gian giữ thủ công", noEffectBursts: "Số lượt bơm không có tác dụng", noEffectRise: "Mức tăng độ ẩm", heatCheckMinutes: "Thời gian chờ đèn sưởi làm ấm", heatRise: "Mức tăng nhiệt độ", manualLeaseS: "Thời gian kiểm tra kết nối", staleS: "Hạn dữ liệu cũ", temperatureOffset: "Hiệu chỉnh nhiệt độ",
   humidityOffset: "Hiệu chỉnh độ ẩm", from: "Khoảng thời gian", runLimitS: "Thời gian chạy tối đa", cooldownS: "Thời gian nghỉ của bơm", pumpMinPower: "Công suất bơm tối thiểu",
 };
 function fieldProblem(field: string, problem: string | undefined, details: Record<string, unknown>): string {
@@ -128,15 +145,19 @@ export function fieldErrors(e: unknown): Record<string, string> {
   return Object.fromEntries(list.map((f) => [f.field, fieldProblem(f.field, f.problem, e.details)]));
 }
 
+export const MAINTENANCE_TEXT = "Quản trị đang khóa bảo trì nên chưa điều khiển được.";
+
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return "Có lỗi trong trang web. Hãy tải lại trang.";
   switch (e.code) {
+    case "MAINTENANCE": return MAINTENANCE_TEXT;
     case "NETWORK": return "Không liên lạc được với máy chủ. Kiểm tra máy tính chạy máy chủ và mạng Wi-Fi.";
     case "NODE_OFFLINE": return "Nhà kính chưa kết nối nên không gửi lệnh.";
     case "FORBIDDEN": return e.details.needed === "ADMIN" ? "Việc này cần tài khoản Quản trị." : "Tài khoản của bạn chỉ được xem, không được điều khiển.";
     case "NOT_LOGGED_IN": return "Phiên đăng nhập đã hết. Hãy đăng nhập lại.";
     case "INVALID_CREDENTIALS": return "Sai tên đăng nhập hoặc mật khẩu.";
     case "TOO_MANY_ATTEMPTS": return `Thử sai quá nhiều lần. Đợi ${e.details.retryAfterS ?? 60} giây rồi thử lại.`;
+    case "NODE_SETTINGS_UNKNOWN": return "Chưa biết giới hạn chạy và thời gian nghỉ của nhà kính vì nhà kính chưa gửi số liệu. Hãy lưu lại khi nhà kính đã kết nối.";
     case "RULE_EXISTS": return "Thiết bị này đã có một luật theo ngưỡng. Hãy sửa luật đó.";
     case "USER_EXISTS": return "Tên đăng nhập này đã có.";
     case "LAST_ADMIN": return "Phải còn ít nhất một tài khoản Quản trị.";

@@ -22,10 +22,11 @@ describe("schedules", () => {
     const s = await open("/lich");
     await click(screen.getByRole("button", { name: "Thêm lịch" }));
     type("Tên lịch", "Đêm");
-    for (const d of ["Thứ Ba", "Thứ Năm", "Thứ Bảy"]) await click(screen.getByRole("checkbox", { name: d }));
+    await click(screen.getByRole("checkbox", { name: "Đèn sưởi" }));
+    for (const d of ["Chủ Nhật", "Thứ Sáu", "Thứ Tư", "Thứ Hai"]) await click(screen.getByRole("checkbox", { name: d }));
     type("Từ", "22:00"); type("Đến", "02:30");
     screen.getByText("Kết thúc vào hôm sau");
-    screen.getByText("Thứ Hai, Thứ Tư, Thứ Sáu, Chủ Nhật, 22:00 – 02:30 hôm sau: bật đèn trần 100 %.");
+    screen.getByText("Thứ Hai, Thứ Tư, Thứ Sáu, Chủ Nhật, 22:00 – 02:30 hôm sau: bật đèn sưởi 100 %.");
     await submit("Thêm lịch");
     expect(s.sent[0]!.body).toEqual({ name: "Đêm", isEnabled: true, targets: [{ actuator: "ceilingLight", power: 100 }], chime: true, days: ["MON", "WED", "FRI", "SUN"], start: "22:00", end: "02:30" });
   });
@@ -33,19 +34,31 @@ describe("schedules", () => {
     const s = await open("/lich");
     await click(screen.getByRole("button", { name: "Thêm lịch" }));
     await click(screen.getByRole("checkbox", { name: "Bơm phun sương" }));
+    await click(screen.getByRole("checkbox", { name: "Đèn sưởi" }));
+    await click(screen.getByRole("checkbox", { name: "Thứ Hai" }));
     // 50 of the 1–100 people see is 80 % of real pump power when the pump starts at 60 %.
     type("Công suất bơm phun sương (%)", "50");
-    type("Mỗi đợt chạy (giây)", "10");
-    await click(screen.getByRole("switch", { name: "Kêu khi chạy" }));
-    screen.getByText(/bật bơm 50 % và đèn trần 100 %\.$/);
+    type("Mỗi lượt chạy (giây)", "10");
+    await click(screen.getByRole("switch", { name: "Báo hiệu bằng còi khi chạy" }));
+    screen.getByText(/bật bơm 50 % và đèn sưởi 100 %\.$/);
     await submit("Thêm lịch");
     expect(s.sent[0]!.body).toMatchObject({ targets: [{ actuator: "pump", power: 80 }, { actuator: "ceilingLight", power: 100 }], chime: false, burstS: 10, restS: 300 });
   });
-  it("needs at least one device", async () => {
-    await open("/lich");
+  it("starts with no device and no day chosen, and saves nothing until both are", async () => {
+    const s = await open("/lich");
     await click(screen.getByRole("button", { name: "Thêm lịch" }));
-    await click(screen.getByRole("checkbox", { name: "Đèn trần" }));
+    expect(screen.getAllByRole("checkbox").filter((c) => (c as HTMLInputElement).checked)).toHaveLength(0);
     screen.getByText("Chọn ít nhất một thiết bị.");
+    type("Tên lịch", "Sáng");
+    await submit("Thêm lịch");
+    expect(s.sent).toHaveLength(0);
+    await screen.findByText("Chưa lưu được lịch");
+    await click(screen.getByRole("checkbox", { name: "Đèn sưởi" }));
+    screen.getByText("Chọn ít nhất một ngày.");
+  });
+  it("says when one is paused because the heater did not warm", async () => {
+    await open("/lich", answers({ "GET /schedules": [200, { data: [{ ...lamp, isEnabled: false, pausedReason: "NO_HEAT" }] }], "GET /settings": [200, { heatCheckMinutes: 15, heatRise: 2 }] }));
+    await screen.findByText("Đang tạm dừng: đèn sưởi bật 15 phút mà nhiệt độ không tăng được 2 °C. Kiểm tra bóng đèn rồi bật lại công tắc ở trên.");
   });
   it("can be switched off, edited, and deleted only after a question", async () => {
     const s = await open("/lich", answers({ "GET /schedules": [200, { data: [lamp] }] }));
@@ -76,11 +89,11 @@ describe("schedules", () => {
 describe("rules that exist", () => {
   const rule = { id: 3, name: "Giữ ẩm", isEnabled: false, targets: [{ actuator: "pump", power: 70 }], chime: false, metric: "HUMIDITY", onWhen: "BELOW", onAt: 60, offAt: 65, burstS: 10, restS: 20, pausedReason: "NO_EFFECT", updatedAt: at, updatedBy: "lan" };
   it("say when they are paused, and can be deleted", async () => {
-    const s = await open("/luat", answers({ "GET /rules": [200, { data: [rule] }] }));
-    screen.getByText(/Đang tạm dừng: 3 đợt bơm/);
+    const s = await open("/luat", answers({ "GET /rules": [200, { data: [rule] }], "GET /settings": [200, { noEffectBursts: 5, noEffectRise: 6 }] }));
+    await screen.findByText("Đang tạm dừng: 5 lượt bơm liên tiếp mà độ ẩm không tăng được 6 %. Kiểm tra nước và vòi phun rồi bật lại công tắc ở trên.");
     screen.getByText("Khi độ ẩm dưới 60 % thì bật bơm 25 %; lên tới 65 % thì tắt.");
     screen.getByText("Không kêu khi chạy");
-    screen.getByText("Mỗi đợt 10 giây, nghỉ 20 giây.");
+    screen.getByText("Mỗi lượt 10 giây, nghỉ 20 giây.");
     await click(screen.getByRole("button", { name: "Xóa" }));
     await click(screen.getByRole("button", { name: "Xóa luật" }));
     expect(s.sent.at(-1)).toMatchObject({ method: "DELETE", path: "/rules/3" });
@@ -88,7 +101,7 @@ describe("rules that exist", () => {
   it("explain why no second rule can be added once both devices have one", async () => {
     await open("/luat", answers({ "GET /rules": [200, { data: [rule, { ...rule, id: 4, name: "Đèn", targets: [{ actuator: "ceilingLight", power: 70 }], pausedReason: null }] }] }));
     await click(screen.getByRole("button", { name: "Thêm luật" }));
-    screen.getByText(/Mỗi thiết bị chỉ có một luật theo ngưỡng/);
+    screen.getByText("Mọi thiết bị đều đã có luật. Mỗi thiết bị chỉ có một luật tự động theo ngưỡng, hãy sửa luật đang có.");
     expect(screen.queryByRole("form")).toBeNull();
   });
 });
@@ -193,14 +206,20 @@ describe("logs", () => {
     fireEvent.keyDown(screen.getByRole("tab", { name: "Lệnh" }), { key: "ArrowRight" });
     await waitFor(() => expect(screen.getByRole("tab", { name: "Quyết định tự động" }).getAttribute("aria-selected")).toBe("true"));
   });
-  it("keeps who-did-what for admins", async () => {
-    await open("/nhat-ky");
-    expect(screen.queryByRole("tab", { name: "Ai đã làm gì" })).toBeNull();
+  it.each(["VIEWER", "OPERATOR"] as const)("keeps every log for admins: a %s neither sees nor opens it", async (role) => {
+    await open("/nhat-ky", (x) => { x.role = role; });
+    expect(screen.queryByRole("tab", { name: "Lệnh" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Nhật ký" })).toBeNull();
   });
   it.each([
     ["Sự kiện nhà kính", "/events", { at, receivedAt: at, level: "WARN", code: "PUMP_RUN_LIMIT", message: "pump stopped", actuator: "pump" }, "Bơm tự tắt vì đủ thời gian tối đa"],
     ["Ai đã làm gì", "/audit", { id: 1, at, username: null, action: "LOGIN", result: "DENIED", detail: "{}", ip: "10.0.0.9" }, "Chưa đăng nhập"],
     ["Ai đã làm gì", "/audit", { id: 2, at, username: "lan", action: "PATCH /api/rules/:id", result: "OK", detail: "{}", ip: "10.0.0.9" }, "Sửa luật"],
+    ["Ai đã làm gì", "/audit", { id: 3, at, username: "lan", action: "PATCH /api/rules/:id", result: "OK", detail: '{"id":"5","name":"hjk","isEnabled":true}', ip: "10.0.0.9" }, "Bật luật"],
+    ["Ai đã làm gì", "/audit", { id: 4, at, username: "lan", action: "PATCH /api/schedules/:id", result: "OK", detail: '{"id":"5","isEnabled":false}', ip: "10.0.0.9" }, "Tắt lịch"],
+    ["Ai đã làm gì", "/audit", { id: 5, at, username: "lan", action: "DELETE /api/schedules/:id", result: "OK", detail: '{"id":"3","name":"Đèn sáng"}', ip: "10.0.0.9" }, "Lịch “Đèn sáng” (số 3)"],
+    ["Ai đã làm gì", "/audit", { id: 7, at, username: "lan", action: "MAINTENANCE_ON", result: "OK", detail: "no Rule or Schedule was on; Stop All sent", ip: "10.0.0.9" }, "Bật khóa bảo trì"],
+    ["Ai đã làm gì", "/audit", { id: 6, at, username: "lan", action: "PATCH /api/rules/:id", result: "OK", detail: '{"id":"5","isEnabled":false}', ip: "10.0.0.9" }, "Luật số 5"],
     ["Bản tin bị loại", "/rejected-messages", { id: 1, receivedAt: at, topic: "greenhouse/x/telemetry", payload: "<b>x</b>", reason: "not JSON" }, "<b>x</b>"],
   ])("shows %s", async (tab, path, row, text) => {
     await open("/nhat-ky", answers({ [`GET ${path}`]: [200, page([row])] }));
@@ -210,15 +229,23 @@ describe("logs", () => {
 });
 
 describe("administration", () => {
-  const settings = { holdOffMinutes: 10, staleS: 30, temperatureOffset: 0, humidityOffset: 0, noEffectCheckEnabled: true };
+  const settings = { holdOffMinutes: 10, staleS: 30, temperatureOffset: 0, humidityOffset: 0, noEffectCheckEnabled: true, noEffectBursts: 3, noEffectRise: 2, heatCheckEnabled: true, heatCheckMinutes: 10, heatRise: 1, manualLeaseS: 90 };
   const users = { data: [{ username: "lan", role: "ADMIN", createdAt: at }, { username: "minh", role: "VIEWER", createdAt: at }] };
   const routes = { "GET /settings": [200, settings], "GET /users": [200, users] } satisfies Record<string, [number, unknown]>;
   it("sends only the greenhouse limits that changed", async () => {
     const s = await open("/quan-tri", answers(routes));
-    type("Bơm chạy tối đa (giây)", "20");
+    type("Bơm chạy tối đa khi luật, lịch bật (giây)", "20");
     await submit("Giới hạn an toàn trên nhà kính");
     expect(s.sent[0]!.body).toMatchObject({ type: "SET_CONFIG", runLimitS: 20 });
     expect(Object.keys(s.sent[0]!.body!).sort()).toEqual(["cmdId", "runLimitS", "type"]);
+  });
+  it("does not offer the pump's minimum power, which is fixed by the motor", async () => {
+    await open("/quan-tri", answers(routes));
+    expect(screen.queryByLabelText(/Công suất bơm tối thiểu/)).toBeNull();
+  });
+  it("leaves the reading period to the overview, not to the limits", async () => {
+    await open("/quan-tri", answers(routes));
+    expect(screen.queryByLabelText("Chu kỳ gửi số đo")).toBeNull();
   });
   it("sends nothing when nothing changed, and says so", async () => {
     const s = await open("/quan-tri", answers(routes));
@@ -237,8 +264,26 @@ describe("administration", () => {
   });
   it("switches the no-effect check", async () => {
     const s = await open("/quan-tri", answers(routes));
-    await click(screen.getByRole("switch", { name: "Tự dừng luật khi bơm không có tác dụng" }));
+    await click(screen.getByRole("switch", { name: "Tự dừng luật và lịch khi bơm không có tác dụng" }));
     expect(s.sent[0]).toMatchObject({ path: "/settings", body: { noEffectCheckEnabled: false } });
+  });
+  it("switches the heater check and sets its minutes and rise", async () => {
+    const s = await open("/quan-tri", answers(routes));
+    screen.getByText(/^Khi đèn sưởi bật 10 phút mà nhiệt độ không tăng được 1 °C: tắt đèn/);
+    await click(screen.getByRole("switch", { name: "Tự dừng luật và lịch khi đèn sưởi không làm ấm" }));
+    expect(s.sent[0]).toMatchObject({ path: "/settings", body: { heatCheckEnabled: false } });
+    type("Chờ đèn sưởi làm ấm (phút)", "15");
+    type("Nhiệt độ phải tăng ít nhất (°C)", "2");
+    await submit("Cài đặt máy chủ");
+    expect(s.sent[1]).toMatchObject({ path: "/settings", body: { heatCheckMinutes: 15, heatRise: 2 } });
+  });
+  it("sets how many bursts without how much rise pause a rule", async () => {
+    const s = await open("/quan-tri", answers(routes));
+    screen.getByText("Sau 3 lượt bơm liên tiếp mà độ ẩm không tăng được 2 %. Nên tắt khi bơm chỉ chạy tuần hoàn, không phun sương thật.");
+    type("Số lượt bơm liên tiếp không có tác dụng", "5");
+    type("Độ ẩm phải tăng ít nhất (%)", "6");
+    await submit("Cài đặt máy chủ");
+    expect(s.sent[0]).toMatchObject({ path: "/settings", body: { noEffectBursts: 5, noEffectRise: 6 } });
   });
   it("creates, changes and deletes accounts", async () => {
     const s = await open("/quan-tri", answers(routes));
@@ -256,6 +301,14 @@ describe("administration", () => {
     await click(screen.getByRole("button", { name: "Xóa tài khoản" }));
     expect(s.sent[3]).toMatchObject({ method: "DELETE", path: "/users/minh" });
   });
+  it("locks for maintenance only after a confirm, and lifts it at once", async () => {
+    const s = await open("/quan-tri", answers({ ...routes, "PUT /maintenance": [200, { maintenance: { since: at, by: "lan" }, isStopSent: true }] }));
+    await click(screen.getByRole("switch", { name: "Khóa bảo trì" }));
+    expect(s.sent).toHaveLength(0);
+    await click(screen.getByRole("button", { name: "Bật khóa bảo trì" }));
+    expect(s.sent[0]).toMatchObject({ method: "PUT", path: "/maintenance", body: { isOn: true } });
+    screen.getByText("Đã bật khóa bảo trì");
+  });
   it("explains that the last admin must stay", async () => {
     await open("/quan-tri", answers({ ...routes, "PATCH /users/lan": bad({}, "LAST_ADMIN", 409) }));
     await act(async () => { fireEvent.change(screen.getByLabelText("Vai trò của lan"), { target: { value: "VIEWER" } }); });
@@ -264,16 +317,34 @@ describe("administration", () => {
 });
 
 describe("sound and leaving", () => {
-  it("switches the chimes and plays the tune", async () => {
+  it("switches the chimes, and switches the find-me tune on and off", async () => {
     const s = await open("/dieu-khien");
     await click(screen.getByRole("switch", { name: "Báo hiệu bằng còi" }));
-    await click(screen.getByRole("button", { name: "Phát nhạc" }));
-    expect(s.sent.map((x) => x.body)).toMatchObject([{ type: "SET_CONFIG", chimesEnabled: false }, { type: "LOCATE" }]);
+    await click(screen.getByRole("switch", { name: "Tìm nhà kính" }));
+    expect(s.sent.map((x) => [x.path, x.body])).toMatchObject([["/commands", { type: "SET_CONFIG", chimesEnabled: false }], ["/locate", { isOn: true }]]);
+  });
+  it("closes an alert for this visit, and shows it again once it has cleared and come back", async () => {
+    sessionStorage.clear();
+    const alert = { code: "RULE_NO_EFFECT", ruleId: 4, ruleName: "Giữ ẩm cho cây" } as const;
+    await open("/dieu-khien", (x) => { x.state.alerts = [alert]; });
+    await click(screen.getByRole("button", { name: /^Đóng cảnh báo/ }));
+    expect(screen.queryByText(/Giữ ẩm cho cây/)).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem("closed-alerts")!)).toEqual(["RULE_NO_EFFECT-4"]);
+    sessionStorage.clear();
+  });
+  it("names a paused schedule as a schedule in its alert", async () => {
+    sessionStorage.clear();
+    await open("/dieu-khien", (x) => { x.state.alerts = [{ code: "RULE_NO_HEAT", ruleKind: "SCHEDULE", ruleId: 7, ruleName: "Sưởi đêm" }]; });
+    screen.getByText("Đã tạm dừng vì đèn sưởi không làm ấm: lịch “Sưởi đêm”");
+  });
+  it("says nothing is asked of a device that is off with no Rule or Schedule running", async () => {
+    await open("/dieu-khien");
+    expect(screen.getAllByText("Chưa có chức năng được yêu cầu.")).toHaveLength(2);
   });
   it("gives an actuator back to automation", async () => {
     const s = await open("/dieu-khien", (x) => { x.state.modes.pump = { mode: "MANUAL", holdOffUntil: new Date(Date.now() + 60_000).toISOString() }; });
     screen.getByText(/Trở về tự động sau/);
-    await click(screen.getByRole("button", { name: "Trả về tự động ngay" }));
+    await click(screen.getByRole("button", { name: "Trả về chế độ tự động" }));
     expect(s.sent[0]).toMatchObject({ method: "PUT", path: "/actuators/pump/mode", body: { mode: "AUTO" } });
   });
   it("logs out from the menu", async () => {

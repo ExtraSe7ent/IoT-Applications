@@ -25,6 +25,7 @@
     "start": "npm start -w BE",
     "user:create": "npm run user:create -w BE",
     "bridge:p0": "node BE/scripts/p0-serial-bridge.ts",
+    "demo:node": "node BE/scripts/node-sim.ts",
     "public:on": "/Applications/Tailscale.app/Contents/MacOS/Tailscale funnel --bg https+insecure://localhost:8443",
     "public:off": "/Applications/Tailscale.app/Contents/MacOS/Tailscale funnel reset",
     "public:status": "/Applications/Tailscale.app/Contents/MacOS/Tailscale funnel status",

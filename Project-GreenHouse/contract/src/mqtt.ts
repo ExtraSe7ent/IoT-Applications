@@ -123,7 +123,9 @@ export const cmdSchema = z.discriminatedUnion("type", [
     leaseS: z.number().int().min(LIMITS.leaseS.min).max(LIMITS.leaseS.max).optional(),
     /** Automatic Commands only: switch without the on/off chime (the Rule's sound is off). */
     quiet: z.boolean().optional(),
-  }).refine((c) => c.source === "MANUAL" || c.power === 0 || c.leaseS !== undefined, "an automatic \"on\" needs leaseS"),
+    /** The server renewing a Lease it set (2026-12-20): the Node applies it only while that device is still on, else LEASE_ENDED. */
+    renew: z.boolean().optional(),
+  }).refine((c) => c.power === 0 || c.leaseS !== undefined, "every \"on\" needs leaseS"),
   z.object({ ...envelope, type: z.literal("STOP_ALL"), source: commandSourceSchema }),
   z.object({ ...envelope, ...setConfig }),
   z.object({ ...envelope, type: z.literal("LOCATE") }),

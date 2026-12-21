@@ -18,6 +18,16 @@ class Ring {
     items_[(head_ + count_) % N] = item;
     count_++;
   }
+  // Puts back an entry older than everything queued. When full, that entry is the one dropped (counted).
+  void pushFront(const T& item) {
+    if (count_ == N) {
+      dropped_++;
+      return;
+    }
+    head_ = (head_ + N - 1) % N;
+    items_[head_] = item;
+    count_++;
+  }
   const T& front() const { return items_[head_]; }
   void pop() {
     if (count_ == 0) return;

@@ -29,7 +29,6 @@ ParsedCommand set(Actuator a, uint8_t power, Source src = Source::MANUAL, uint16
   return p;
 }
 const bool VALID = true, INVALID = false;
-const bool UP = true, DOWN = false;
 
 // Drain events and say whether `code` was among them.
 bool hadEvent(Safety& s, const char* code) {
@@ -74,11 +73,11 @@ static void pump_start_is_refused_without_a_valid_reading() {
 
 static void new_power_while_running_keeps_the_run_limit_clock() {
   Safety s;  // run limit 15 s
-  s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
-  s.handle(set(Actuator::PUMP, 90), 10000, 0, VALID);
+  s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 0, 0, VALID);
+  s.handle(set(Actuator::PUMP, 90, Source::RULE, 30), 10000, 0, VALID);
   TEST_ASSERT_EQUAL_UINT8(90, s.pumpOutput(10000));  // no second kick needed, already turning
   TEST_ASSERT_EQUAL_UINT32(5000, s.view(10000).pump.runRemainingMs);
-  s.tick(15000, VALID, UP);
+  s.tick(15000, VALID);
   TEST_ASSERT_EQUAL(PumpState::STOPPED, s.view(15000).pump.state);
 }
 
@@ -87,9 +86,9 @@ static void new_power_while_running_keeps_the_run_limit_clock() {
 static void run_limit_stops_the_pump_then_cooldown_refuses_an_automatic_restart() {
   Safety s;  // 15 s run, 10 s cooldown
   s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 0, 0, VALID);
-  s.tick(14999, VALID, UP);
+  s.tick(14999, VALID);
   TEST_ASSERT_EQUAL_UINT8(60, s.pumpOutput(14999));
-  s.tick(15000, VALID, UP);
+  s.tick(15000, VALID);
   TEST_ASSERT_EQUAL_UINT8(0, s.pumpOutput(15000));
   TEST_ASSERT_TRUE(hadEvent(s, "PUMP_RUN_LIMIT"));
   Ack a = s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 18000, 0, VALID);
@@ -107,6 +106,17 @@ static void turning_the_pump_off_also_starts_the_cooldown() {
   TEST_ASSERT_EQUAL(Reason::COOLDOWN, s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 3000, 0, VALID).reason);
 }
 
+static void a_finished_cooldown_never_comes_back_after_millis_wraps_past_24_days() {
+  Safety s;  // 10 s cooldown
+  s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
+  s.handle(set(Actuator::PUMP, 0), 2000, 0, VALID);
+  s.tick(12000, VALID);  // the loop ticks all the time: the cooldown ends here
+  const uint32_t later = 12000u + 0x80000000u + 1000u;  // 24.8 days on, nothing started the pump
+  s.tick(later, VALID);
+  TEST_ASSERT_EQUAL_UINT32(0, s.view(later).pump.cooldownRemainingMs);
+  TEST_ASSERT_EQUAL(AckStatus::APPLIED, s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), later, 0, VALID).status);
+}
+
 static void a_person_restarts_the_pump_at_once_without_waiting_for_the_cooldown() {
   Safety s;  // 15 s run, 10 s cooldown
   s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
@@ -114,9 +124,17 @@ static void a_person_restarts_the_pump_at_once_without_waiting_for_the_cooldown(
   TEST_ASSERT_EQUAL(AckStatus::APPLIED, s.handle(set(Actuator::PUMP, 70), 2500, 0, VALID).status);
   TEST_ASSERT_EQUAL(PumpState::RUNNING, s.view(2500).pump.state);
   TEST_ASSERT_EQUAL_UINT8(100, s.pumpOutput(2500));  // a fresh start kicks again
-  s.tick(17500, VALID, UP);                           // and gets a full Run Limit of its own
-  TEST_ASSERT_EQUAL(PumpState::STOPPED, s.view(17500).pump.state);
-  TEST_ASSERT_EQUAL(AckStatus::APPLIED, s.handle(set(Actuator::PUMP, 70), 17600, 0, VALID).status);
+}
+
+static void a_persons_pump_has_no_run_limit_and_runs_until_switched_off() {
+  Safety s;  // run limit 15 s
+  s.handle(set(Actuator::PUMP, 70), 0, 0, VALID);
+  TEST_ASSERT_EQUAL_UINT32(0, s.view(0).pump.runRemainingMs);
+  s.tick(600000, VALID);
+  TEST_ASSERT_EQUAL(PumpState::RUNNING, s.view(600000).pump.state);
+  TEST_ASSERT_FALSE(hadEvent(s, "PUMP_RUN_LIMIT"));
+  s.handle(set(Actuator::PUMP, 0), 600001, 0, VALID);
+  TEST_ASSERT_EQUAL_UINT8(0, s.pumpOutput(600001));
 }
 
 static void the_run_limit_can_be_ten_minutes_and_still_stops_the_pump() {
@@ -129,11 +147,11 @@ static void the_run_limit_can_be_ten_minutes_and_still_stops_the_pump() {
   s.handle(c, 0, 0, VALID);
   TEST_ASSERT_EQUAL_UINT16(600, s.settings().runLimitS);
   TEST_ASSERT_EQUAL_UINT8(1, s.settings().cooldownS);
-  s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
-  s.tick(599999, VALID, UP);
+  s.handle(set(Actuator::PUMP, 60, Source::RULE, 3600), 0, 0, VALID);
+  s.tick(599999, VALID);
   TEST_ASSERT_EQUAL(PumpState::RUNNING, s.view(599999).pump.state);
   TEST_ASSERT_EQUAL_UINT32(1, s.view(599999).pump.runRemainingMs);
-  s.tick(600000, VALID, UP);
+  s.tick(600000, VALID);
   TEST_ASSERT_EQUAL(PumpState::STOPPED, s.view(600000).pump.state);
   TEST_ASSERT_EQUAL(Reason::COOLDOWN, s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 600500, 0, VALID).reason);
   TEST_ASSERT_EQUAL(AckStatus::APPLIED, s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 601000, 0, VALID).status);
@@ -165,7 +183,7 @@ static void off_when_already_off_is_applied_and_changes_nothing() {
 static void invalid_reading_while_running_is_a_fault_that_wins_over_commands() {
   Safety s;
   s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
-  s.tick(1000, INVALID, UP);
+  s.tick(1000, INVALID);
   ActuatorsView v = s.view(1000);
   TEST_ASSERT_EQUAL(PumpState::FAULT, v.pump.state);
   TEST_ASSERT_EQUAL(Reason::SENSOR_INVALID, v.pump.faultReason);
@@ -178,13 +196,13 @@ static void invalid_reading_while_running_is_a_fault_that_wins_over_commands() {
 static void fault_clears_three_seconds_after_the_cause_then_cools_down() {
   Safety s;
   s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
-  s.tick(1000, INVALID, UP);
-  s.tick(2000, VALID, UP);   // cause cleared at 2000
-  s.tick(3000, INVALID, UP); // back again: the 3 s start over
-  s.tick(4000, VALID, UP);
-  s.tick(6999, VALID, UP);
+  s.tick(1000, INVALID);
+  s.tick(2000, VALID);   // cause cleared at 2000
+  s.tick(3000, INVALID); // back again: the 3 s start over
+  s.tick(4000, VALID);
+  s.tick(6999, VALID);
   TEST_ASSERT_EQUAL(PumpState::FAULT, s.view(6999).pump.state);
-  s.tick(7000, VALID, UP);
+  s.tick(7000, VALID);
   TEST_ASSERT_EQUAL(PumpState::STOPPED, s.view(7000).pump.state);
   TEST_ASSERT_EQUAL_UINT32(10000, s.view(7000).pump.cooldownRemainingMs);
   TEST_ASSERT_TRUE(hadEvent(s, "PUMP_FAULT_CLEARED"));
@@ -194,7 +212,7 @@ static void stop_all_is_applied_even_in_fault() {
   Safety s;
   s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
   s.handle(set(Actuator::LIGHT, 50), 0, 0, VALID);
-  s.tick(1000, INVALID, UP);
+  s.tick(1000, INVALID);
   ParsedCommand stop = cmd(CmdType::STOP_ALL);
   TEST_ASSERT_EQUAL(AckStatus::APPLIED, s.handle(stop, 1100, 0, INVALID).status);
   TEST_ASSERT_EQUAL_UINT8(0, s.lightOutput());
@@ -208,9 +226,9 @@ static void automatic_on_ends_when_its_lease_is_not_renewed() {
   s.handle(set(Actuator::LIGHT, 80, Source::SCHEDULE, 90), 0, 0, VALID);
   TEST_ASSERT_EQUAL_INT32(90000, s.view(0).light.leaseRemainingMs);
   s.handle(set(Actuator::LIGHT, 80, Source::SCHEDULE, 90), 30000, 0, VALID);  // renewal
-  s.tick(119999, VALID, UP);
+  s.tick(119999, VALID);
   TEST_ASSERT_EQUAL_UINT8(80, s.lightOutput());
-  s.tick(120000, VALID, UP);
+  s.tick(120000, VALID);
   TEST_ASSERT_EQUAL_UINT8(0, s.lightOutput());
   TEST_ASSERT_TRUE(hadEvent(s, "LEASE_EXPIRED"));
 }
@@ -219,21 +237,70 @@ static void renewing_the_pump_lease_never_restarts_its_run_limit() {
   Safety s;
   s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 0, 0, VALID);
   s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 10000, 0, VALID);
-  s.tick(15000, VALID, UP);
+  s.tick(15000, VALID);
   TEST_ASSERT_EQUAL(PumpState::STOPPED, s.view(15000).pump.state);
   TEST_ASSERT_TRUE(hadEvent(s, "PUMP_RUN_LIMIT"));
 }
 
-static void a_manual_command_drops_the_lease() {
+static void a_manual_command_without_a_lease_has_none() {
   Safety s;
   s.handle(set(Actuator::LIGHT, 40, Source::RULE, 30), 0, 0, VALID);
   s.handle(set(Actuator::LIGHT, 60), 1000, 0, VALID);
   TEST_ASSERT_EQUAL_INT32(-1, s.view(1000).light.leaseRemainingMs);
-  s.tick(60000, VALID, UP);
+  s.tick(60000, VALID);
   TEST_ASSERT_EQUAL_UINT8(60, s.lightOutput());
 }
 
-// ---- Failsafe ----
+static ParsedCommand renewal(Actuator a, uint8_t power, Source src, uint16_t leaseS) {
+  ParsedCommand p = set(a, power, src, leaseS);
+  p.cmd.renew = true;
+  return p;
+}
+
+static void a_renewal_never_switches_on_a_device_whose_lease_already_ended() {
+  Safety s;
+  s.handle(set(Actuator::PUMP, 70, Source::MANUAL, 25), 0, 0, VALID);
+  s.handle(set(Actuator::LIGHT, 50, Source::MANUAL, 25), 0, 0, VALID);
+  s.tick(25000, VALID);  // the server froze: both Leases ran out
+  TEST_ASSERT_EQUAL_UINT8(0, s.pumpOutput(25000));
+  Ack p = s.handle(renewal(Actuator::PUMP, 70, Source::MANUAL, 25), 26000, 0, VALID);
+  Ack l = s.handle(renewal(Actuator::LIGHT, 50, Source::MANUAL, 25), 26000, 0, VALID);
+  TEST_ASSERT_EQUAL(AckStatus::REJECTED, p.status);
+  TEST_ASSERT_EQUAL(Reason::LEASE_ENDED, p.reason);
+  TEST_ASSERT_EQUAL(Reason::LEASE_ENDED, l.reason);
+  TEST_ASSERT_EQUAL_UINT8(0, s.pumpOutput(26000));
+  TEST_ASSERT_EQUAL_UINT8(0, s.lightOutput());
+  // a person's own "on" still works at once
+  TEST_ASSERT_EQUAL(AckStatus::APPLIED, s.handle(set(Actuator::PUMP, 70, Source::MANUAL, 25), 27000, 0, VALID).status);
+}
+
+static void a_renewal_while_on_extends_the_lease_and_changes_nothing_else() {
+  Safety s;
+  s.handle(set(Actuator::PUMP, 70, Source::MANUAL, 25), 0, 0, VALID);
+  TEST_ASSERT_EQUAL(AckStatus::APPLIED, s.handle(renewal(Actuator::PUMP, 70, Source::MANUAL, 25), 10000, 0, VALID).status);
+  TEST_ASSERT_EQUAL_INT32(25000, s.view(10000).pump.leaseRemainingMs);
+  TEST_ASSERT_FALSE(hadEvent(s, "PUMP_FAULT"));
+}
+
+static void a_persons_on_ends_when_the_server_stops_renewing_it() {
+  Safety s;
+  s.handle(set(Actuator::PUMP, 70, Source::MANUAL, 20), 0, 0, VALID);
+  s.handle(set(Actuator::LIGHT, 50, Source::MANUAL, 20), 0, 0, VALID);
+  TEST_ASSERT_EQUAL_INT32(20000, s.view(0).pump.leaseRemainingMs);
+  s.handle(set(Actuator::PUMP, 70, Source::MANUAL, 20), 15000, 0, VALID);  // renewal
+  s.handle(set(Actuator::LIGHT, 50, Source::MANUAL, 20), 15000, 0, VALID);
+  s.tick(34999, VALID);
+  TEST_ASSERT_EQUAL_UINT8(70, s.pumpOutput(34999));
+  TEST_ASSERT_EQUAL_UINT8(50, s.lightOutput());
+  s.tick(35000, VALID);
+  TEST_ASSERT_EQUAL_UINT8(0, s.pumpOutput(35000));
+  TEST_ASSERT_EQUAL_UINT8(0, s.lightOutput());
+  TEST_ASSERT_TRUE(hadEvent(s, "LEASE_EXPIRED"));
+}
+
+// ---- Lost connection ----
+
+const bool UP = true, DOWN = false;
 
 static void failsafe_switches_off_automatic_outputs_after_30_s_without_the_broker() {
   Safety s;
@@ -252,26 +319,37 @@ static void failsafe_switches_off_automatic_outputs_after_30_s_without_the_broke
   TEST_ASSERT_TRUE(hadEvent(s, "FAILSAFE_CLEARED"));
 }
 
-static void failsafe_keeps_a_manual_light_and_lets_a_manual_pump_end_at_its_run_limit() {
+static void failsafe_leaves_a_persons_outputs_to_their_lease() {
   Safety s;
   s.tick(0, VALID, UP);
-  s.handle(set(Actuator::LIGHT, 50), 0, 0, VALID);
-  s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
+  s.handle(set(Actuator::LIGHT, 50, Source::MANUAL, 90), 0, 0, VALID);
+  s.handle(set(Actuator::PUMP, 60, Source::MANUAL, 90), 0, 0, VALID);
   s.tick(1, VALID, DOWN);
-  s.tick(10000, VALID, DOWN);
-  TEST_ASSERT_EQUAL_UINT8(60, s.pumpOutput(10000));
-  s.tick(15000, VALID, DOWN);
-  TEST_ASSERT_EQUAL_UINT8(0, s.pumpOutput(15000));
   s.tick(31001, VALID, DOWN);
   TEST_ASSERT_TRUE(s.isFailsafe());
   TEST_ASSERT_EQUAL_UINT8(50, s.lightOutput());
+  TEST_ASSERT_EQUAL_UINT8(60, s.pumpOutput(31001));
+  s.tick(90000, VALID, DOWN);
+  TEST_ASSERT_EQUAL_UINT8(0, s.lightOutput());
+  TEST_ASSERT_EQUAL_UINT8(0, s.pumpOutput(90000));
 }
 
-// ---- Command bookkeeping ----
+static void with_the_broker_up_but_no_renewals_an_automatic_output_ends_with_its_lease() {
+  // The server died, the broker did not: the Node cannot tell, so the Lease (check period + 15 s) switches it off.
+  Safety s;
+  s.tick(0, VALID, UP);
+  s.handle(set(Actuator::LIGHT, 70, Source::SCHEDULE, 105), 0, 0, VALID);
+  s.tick(104999, VALID, UP);
+  TEST_ASSERT_EQUAL_UINT8(70, s.lightOutput());
+  s.tick(105000, VALID, UP);
+  TEST_ASSERT_EQUAL_UINT8(0, s.lightOutput());
+  TEST_ASSERT_TRUE(hadEvent(s, "LEASE_EXPIRED"));
+  TEST_ASSERT_FALSE(s.isFailsafe());
+}
 
 static void a_repeated_cmd_id_is_a_duplicate_and_restarts_nothing() {
   Safety s;
-  ParsedCommand on = set(Actuator::PUMP, 60);
+  ParsedCommand on = set(Actuator::PUMP, 60, Source::RULE, 30);
   s.handle(on, 0, 0, VALID);
   Ack again = s.handle(on, 5000, 0, VALID);
   TEST_ASSERT_EQUAL(AckStatus::DUPLICATE, again.status);
@@ -326,12 +404,12 @@ static void set_config_changes_and_reports_the_settings() {
 
 static void a_lower_run_limit_applies_to_a_running_pump() {
   Safety s;
-  s.handle(set(Actuator::PUMP, 60), 0, 0, VALID);
+  s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), 0, 0, VALID);
   ParsedCommand c = cmd(CmdType::SET_CONFIG);
   c.cmd.hasRunLimitS = true;
   c.cmd.config.runLimitS = 5;
   s.handle(c, 2000, 0, VALID);
-  s.tick(5000, VALID, UP);
+  s.tick(5000, VALID);
   TEST_ASSERT_EQUAL(PumpState::STOPPED, s.view(5000).pump.state);
 }
 
@@ -376,10 +454,10 @@ static void a_quiet_command_marks_its_on_and_off_events() {
 static void millis_wrap_around_does_not_break_the_timers() {
   Safety s;
   const uint32_t start = 0xFFFFF000u;  // 4 s before millis() wraps
-  s.handle(set(Actuator::PUMP, 60), start, 0, VALID);
-  s.tick(start + 14000u, VALID, UP);
+  s.handle(set(Actuator::PUMP, 60, Source::RULE, 30), start, 0, VALID);
+  s.tick(start + 14000u, VALID);
   TEST_ASSERT_EQUAL(PumpState::RUNNING, s.view(start + 14000u).pump.state);
-  s.tick(start + 15000u, VALID, UP);
+  s.tick(start + 15000u, VALID);
   TEST_ASSERT_EQUAL(PumpState::STOPPED, s.view(start + 15000u).pump.state);
 }
 
@@ -391,6 +469,7 @@ int main() {
   RUN_TEST(new_power_while_running_keeps_the_run_limit_clock);
   RUN_TEST(run_limit_stops_the_pump_then_cooldown_refuses_an_automatic_restart);
   RUN_TEST(turning_the_pump_off_also_starts_the_cooldown);
+  RUN_TEST(a_finished_cooldown_never_comes_back_after_millis_wraps_past_24_days);
   RUN_TEST(a_person_restarts_the_pump_at_once_without_waiting_for_the_cooldown);
   RUN_TEST(the_run_limit_can_be_ten_minutes_and_still_stops_the_pump);
   RUN_TEST(settings_out_of_range_go_back_to_their_defaults);
@@ -400,9 +479,14 @@ int main() {
   RUN_TEST(stop_all_is_applied_even_in_fault);
   RUN_TEST(automatic_on_ends_when_its_lease_is_not_renewed);
   RUN_TEST(renewing_the_pump_lease_never_restarts_its_run_limit);
-  RUN_TEST(a_manual_command_drops_the_lease);
+  RUN_TEST(a_manual_command_without_a_lease_has_none);
+  RUN_TEST(a_persons_on_ends_when_the_server_stops_renewing_it);
+  RUN_TEST(a_renewal_never_switches_on_a_device_whose_lease_already_ended);
+  RUN_TEST(a_renewal_while_on_extends_the_lease_and_changes_nothing_else);
+  RUN_TEST(a_persons_pump_has_no_run_limit_and_runs_until_switched_off);
   RUN_TEST(failsafe_switches_off_automatic_outputs_after_30_s_without_the_broker);
-  RUN_TEST(failsafe_keeps_a_manual_light_and_lets_a_manual_pump_end_at_its_run_limit);
+  RUN_TEST(failsafe_leaves_a_persons_outputs_to_their_lease);
+  RUN_TEST(with_the_broker_up_but_no_renewals_an_automatic_output_ends_with_its_lease);
   RUN_TEST(a_repeated_cmd_id_is_a_duplicate_and_restarts_nothing);
   RUN_TEST(only_the_last_32_cmd_ids_are_remembered);
   RUN_TEST(a_command_past_its_expiry_is_refused_once_the_clock_is_synced);

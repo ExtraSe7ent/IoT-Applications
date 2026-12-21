@@ -53,6 +53,7 @@ const char* toString(Reason r) {
     case Reason::FAULT: return "FAULT";
     case Reason::SENSOR_INVALID: return "SENSOR_INVALID";
     case Reason::LEASE_REQUIRED: return "LEASE_REQUIRED";
+    case Reason::LEASE_ENDED: return "LEASE_ENDED";
     case Reason::EXPIRED: return "EXPIRED";
     case Reason::INVALID_VALUE: return "INVALID_VALUE";
     case Reason::UNKNOWN_ACTUATOR: return "UNKNOWN_ACTUATOR";

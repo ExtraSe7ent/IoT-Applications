@@ -26,7 +26,7 @@ export class FakeClock implements Clock {
     this.#now = end;
   }
   /** The process was not running: time passes, timers do not fire. */
-  jump(ms: number) { this.#now += ms; }
+  jump(ms: number) { this.#now += ms; for (const t of this.#timers) if (t.next < this.#now) t.next = this.#now; } // missed timers fire once, now, like setInterval after a freeze
 }
 
 export class FakeBroker implements Broker {
@@ -68,12 +68,13 @@ export class FakeNode {
     this.broker.deliver(T.telemetry, { v: 1, bootId: this.bootId, seq, ageMs, replay: true, sensor: { temperature: 25, humidity, error: null } });
   }
   ack(cmd: Cmd, status = "APPLIED", reason: string | null = null, details: object | null = null) {
-    if (status === "APPLIED" && cmd.type === "SET_ACTUATOR") this.#apply(cmd.actuator, cmd.power, cmd.source);
+    if (status === "APPLIED" && cmd.type === "SET_ACTUATOR") this.#apply(cmd.actuator, cmd.power, cmd.source, cmd.leaseS);
     if (status === "APPLIED" && cmd.type === "STOP_ALL") { this.#apply("pump", 0, "MANUAL"); this.#apply("ceilingLight", 0, "MANUAL"); }
     this.broker.deliver(T.ack, { v: 1, cmdId: cmd.cmdId, status, reason, details, actuators: this.actuators });
   }
-  #apply(id: "pump" | "ceilingLight", power: number, source: "MANUAL" | "RULE" | "SCHEDULE") {
-    const on = { power, isOn: power > 0, source: power > 0 ? source : null };
+  /** As the firmware reports it: a Lease shows its full length right after the Command that set it. */
+  #apply(id: "pump" | "ceilingLight", power: number, source: "MANUAL" | "RULE" | "SCHEDULE", leaseS?: number) {
+    const on = { power, isOn: power > 0, source: power > 0 ? source : null, leaseRemainingMs: power > 0 && leaseS ? leaseS * 1000 : null };
     if (id === "pump") this.actuators = { ...this.actuators, pump: { ...this.actuators.pump, ...on, state: power > 0 ? "RUNNING" : "STOPPED" } };
     else this.actuators = { ...this.actuators, ceilingLight: { ...this.actuators.ceilingLight, ...on } };
   }

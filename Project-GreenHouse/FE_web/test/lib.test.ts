@@ -49,8 +49,8 @@ describe("the words", () => {
   });
   it("writes rules and schedules as one sentence, pump first, with the pump's power as people see it", () => {
     const rule = { name: "a", isEnabled: true, chime: true, metric: "TEMPERATURE", onWhen: "BELOW", onAt: 18.5, offAt: 20 } as const;
-    expect(ruleSentence({ ...rule, targets: [{ actuator: "ceilingLight", power: 40 }] }, 60)).toBe("Khi nhiệt độ dưới 18,5 °C thì bật đèn trần 40 %; lên tới 20 °C thì tắt.");
-    expect(ruleSentence({ ...rule, targets: [{ actuator: "ceilingLight", power: 80 }, { actuator: "pump", power: 70 }] }, 60)).toBe("Khi nhiệt độ dưới 18,5 °C thì bật bơm 25 % và đèn trần 80 %; lên tới 20 °C thì tắt.");
+    expect(ruleSentence({ ...rule, targets: [{ actuator: "ceilingLight", power: 40 }] }, 60)).toBe("Khi nhiệt độ dưới 18,5 °C thì bật đèn sưởi 40 %; lên tới 20 °C thì tắt.");
+    expect(ruleSentence({ ...rule, targets: [{ actuator: "ceilingLight", power: 80 }, { actuator: "pump", power: 70 }] }, 60)).toBe("Khi nhiệt độ dưới 18,5 °C thì bật bơm 25 % và đèn sưởi 80 %; lên tới 20 °C thì tắt.");
     expect(scheduleSentence({ name: "a", isEnabled: true, chime: true, targets: [{ actuator: "pump", power: 80 }], days: ["MON", "WED", "FRI"], start: "23:15", end: "01:45" }, 60))
       .toBe("Thứ Hai, Thứ Tư, Thứ Sáu, 23:15 – 01:45 hôm sau: bật bơm 50 %.");
   });
@@ -61,4 +61,20 @@ it("reads and writes form times as Vietnamese time", () => {
   expect(toLocalInput(t)).toBe("2026-12-20T00:30");
   expect(fromLocalInput("2026-12-20T00:30")).toBe(t);
   expect(formatDuration(133_000)).toBe("2 phút 13 giây");
+});
+
+describe("fixed chart scale", () => {
+  it("keeps 0–100 with a tick every 20, and widens only when a value falls outside", async () => {
+    const { fixedAxis } = await import("../src/lib/chart.ts");
+    expect(fixedAxis([25, 70], [0, 100])).toEqual({ min: 0, max: 100, ticks: [0, 20, 40, 60, 80, 100] });
+    expect(fixedAxis([-5], [0, 100]).min).toBe(-20);
+  });
+});
+
+describe("what a settings Command did", () => {
+  it("names the new report period instead of a general 'saved'", async () => {
+    const { describeCommand } = await import("../src/lib/text.ts");
+    expect(describeCommand({ type: "SET_CONFIG", actuator: null, power: null, config: { reportPeriodS: 30 } }, 60)).toBe("Đổi chu kỳ gửi số đo thành 30 giây");
+    expect(describeCommand({ type: "SET_CONFIG", actuator: null, power: null, config: { runLimitS: 20 } }, 60)).toBe("Lưu cài đặt nhà kính");
+  });
 });

@@ -20,7 +20,6 @@ class Safety {
  public:
   static constexpr uint32_t KICK_MS = 300;             // start at 100 % to overcome static friction (P0)
   static constexpr uint32_t FAULT_CLEAR_MS = 3000;     // FAULT -> STOPPED 3 s after the cause clears
-  static constexpr uint32_t FAILSAFE_AFTER_MS = 30000; // without the broker
   static constexpr size_t REMEMBERED_CMDS = 32;
   static constexpr size_t EVENT_SLOTS = 8;
 
@@ -29,8 +28,10 @@ class Safety {
   // One Command as read from `T/cmd`. `p.hasCmdId` must be true (nothing to acknowledge otherwise).
   Ack handle(const ParsedCommand& p, uint32_t nowMs, int64_t epochMs, bool sensorValid);
 
+  static constexpr uint32_t FAILSAFE_AFTER_MS = 30000; // without the broker
   // Time-driven limits: Run Limit, Leases, FAULT, Failsafe. Call every loop.
-  void tick(uint32_t nowMs, bool sensorValid, bool brokerUp);
+  void tick(uint32_t nowMs, bool sensorValid, bool brokerUp = true);
+  bool isFailsafe() const { return failsafe_; }
 
   // Output power in % to write to the pins now (the kick shows as 100).
   uint8_t pumpOutput(uint32_t nowMs) const;
@@ -38,7 +39,6 @@ class Safety {
 
   ActuatorsView view(uint32_t nowMs) const;
   const Settings& settings() const { return settings_; }
-  bool isFailsafe() const { return failsafe_; }
   bool hasPumpFault() const { return pump_.state == PumpState::FAULT; }
 
   bool takeSettingsChanged();  // true once after SET_CONFIG changed something (save it to flash)
@@ -79,10 +79,6 @@ class Safety {
   Settings settings_;
   Pump pump_;
   Light light_;
-  bool failsafe_ = false;
-  bool everConnected_ = false;
-  bool brokerDown_ = true;
-  uint32_t brokerDownSinceMs_ = 0;
   bool settingsChanged_ = false;
   bool locate_ = false;
 
@@ -91,6 +87,10 @@ class Safety {
 
   NodeEvent events_[EVENT_SLOTS];
   size_t evHead_ = 0, evCount_ = 0;
+  bool failsafe_ = false;
+  bool everConnected_ = false;
+  bool brokerDown_ = true;
+  uint32_t brokerDownSinceMs_ = 0;
 };
 
 }  // namespace gh

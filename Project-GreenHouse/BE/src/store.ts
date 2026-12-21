@@ -12,7 +12,7 @@ const MIGRATIONS = new URL("../../DB/migrations/", import.meta.url);
 export const iso = (ms: number) => new Date(ms).toISOString();
 
 export const DEFAULT_SETTINGS: ServerSettings = {
-  holdOffMinutes: 10, staleS: 30, temperatureOffset: 0, humidityOffset: 0, noEffectCheckEnabled: true,
+  holdOffMinutes: 10, staleS: 30, temperatureOffset: 0, humidityOffset: 0, noEffectCheckEnabled: true, noEffectBursts: 3, noEffectRise: 2, heatCheckEnabled: true, heatCheckMinutes: 10, heatRise: 1, manualLeaseS: 90,
 };
 
 export interface StoredMetric { raw: number | null; quality: Quality; reason: string | null; filtered: number | null }
@@ -209,16 +209,28 @@ export class Store {
   }
   saveSchedule(id: number | null, s: ScheduleInput, by: string, at: number): Schedule {
     const { lastInsertRowid } = this.#run(
-      `INSERT INTO schedules (id, name, is_enabled, targets, chime, days, start_time, end_time, burst_s, rest_s, updated_at, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO schedules (id, name, is_enabled, targets, chime, days, start_time, end_time, burst_s, rest_s, paused_reason, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, is_enabled = excluded.is_enabled, targets = excluded.targets, chime = excluded.chime,
          days = excluded.days, start_time = excluded.start_time, end_time = excluded.end_time, burst_s = excluded.burst_s, rest_s = excluded.rest_s,
-         updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+         paused_reason = NULL, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
       id, s.name, Number(s.isEnabled), targetsJson(s.targets), Number(s.chime), JSON.stringify(s.days), s.start, s.end, s.burstS ?? null, s.restS ?? null, at, by,
     );
     return this.schedule(id ?? Number(lastInsertRowid))!;
   }
+  pauseSchedule(id: number, reason: string, at: number) {
+    this.#run("UPDATE schedules SET is_enabled = 0, paused_reason = ?, updated_at = ? WHERE id = ?", reason, at, id);
+  }
   deleteSchedule(id: number): boolean { return this.#run("DELETE FROM schedules WHERE id = ?", id).changes === 1; }
+  /** Stop All: every Rule and Schedule that is switched on is switched off, in one go. Returns the names switched off. */
+  switchOffAutomation(by: string, at: number): string[] {
+    return this.transaction(() => {
+      const names = [...this.thresholdRules(), ...this.schedules()].filter((x) => x.isEnabled).map((x) => x.name);
+      this.#run("UPDATE threshold_rules SET is_enabled = 0, paused_reason = NULL, updated_at = ?, updated_by = ? WHERE is_enabled = 1", at, by);
+      this.#run("UPDATE schedules SET is_enabled = 0, paused_reason = NULL, updated_at = ?, updated_by = ? WHERE is_enabled = 1", at, by);
+      return names;
+    });
+  }
 
   insertDecision(d: NewDecision): DecisionEntry {
     const { lastInsertRowid } = this.#run(
@@ -254,6 +266,9 @@ export class Store {
   }
   settings(): ServerSettings { return { ...DEFAULT_SETTINGS, ...(this.#setting("server") as Partial<ServerSettings> | undefined) }; }
   saveSettings(s: ServerSettings) { this.#setSetting("server", s); }
+  /** The Maintenance Lock, kept over a restart so it never lifts by itself. */
+  maintenance(): { since: number; by: string } | null { return (this.#setting("maintenance") as { since: number; by: string } | null | undefined) ?? null; }
+  setMaintenance(m: { since: number; by: string } | null) { this.#setSetting("maintenance", m); }
   /** When the Rules last ran, to find schedules missed while the server was off. */
   lastTick(): number | null { return (this.#setting("lastTick") as number | undefined) ?? null; }
   saveLastTick(at: number) { this.#setSetting("lastTick", at); }
@@ -337,6 +352,7 @@ const toThresholdRule = (r: Row): ThresholdRule => ({
 });
 const toSchedule = (r: Row): Schedule => ({
   id: r.id as number, name: r.name as string, isEnabled: r.is_enabled === 1, targets: JSON.parse(r.targets as string) as Target[], chime: r.chime === 1,
-  days: JSON.parse(r.days as string) as Day[], start: r.start_time as string, end: r.end_time as string, ...bursts(r), updatedAt: iso(r.updated_at as number), updatedBy: r.updated_by as string,
+  days: JSON.parse(r.days as string) as Day[], start: r.start_time as string, end: r.end_time as string, ...bursts(r),
+  pausedReason: r.paused_reason as Schedule["pausedReason"], updatedAt: iso(r.updated_at as number), updatedBy: r.updated_by as string,
 });
 const toUser = (r: Row): User => ({ username: r.username as string, role: r.role as Role, createdAt: iso(r.created_at as number) });

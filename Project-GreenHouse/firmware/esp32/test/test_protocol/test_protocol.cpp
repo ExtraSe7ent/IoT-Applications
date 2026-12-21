@@ -139,6 +139,7 @@ static void every_invalid_command_fixture_is_rejected_with_its_reason() {
   JsonDocument f = fixtures("cmd.json");
   struct { const char* name; Reason reason; } expected[] = {
       {"rule-on-without-lease", Reason::LEASE_REQUIRED},
+      {"manual-on-without-lease", Reason::LEASE_REQUIRED},
       {"power-over-100", Reason::INVALID_VALUE},
       {"report-period-too-fast", Reason::INVALID_VALUE},
       {"unknown-actuator", Reason::UNKNOWN_ACTUATOR},
@@ -164,6 +165,8 @@ static void command_fields_are_read() {
   TEST_ASSERT_TRUE(light.cmd.expiresAt == 1766050000000LL);
   TEST_ASSERT_FALSE(light.cmd.quiet);
   TEST_ASSERT_TRUE(parse(f["valid"]["quiet-rule-light"]).cmd.quiet);
+  TEST_ASSERT_FALSE(light.cmd.renew);
+  TEST_ASSERT_TRUE(parse(f["valid"]["renewal-manual-pump"]).cmd.renew);
 
   ParsedCommand config = parse(f["valid"]["config"]);
   TEST_ASSERT_EQUAL(CmdType::SET_CONFIG, config.cmd.type);
@@ -200,12 +203,14 @@ static void broken_envelopes_and_types_have_their_reasons() {
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_ACTUATOR\",\"actuator\":\"pump\",\"power\":-1,\"source\":\"MANUAL\",\"expiresAt\":1}", Reason::INVALID_VALUE},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_ACTUATOR\",\"actuator\":\"pump\",\"power\":60,\"source\":\"BOSS\",\"expiresAt\":1}", Reason::MALFORMED},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_ACTUATOR\",\"actuator\":\"pump\",\"power\":60,\"source\":\"RULE\",\"leaseS\":5,\"expiresAt\":1}", Reason::INVALID_VALUE},
+      {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_ACTUATOR\",\"actuator\":\"pump\",\"power\":60,\"source\":\"RULE\",\"leaseS\":3616,\"expiresAt\":1}", Reason::INVALID_VALUE},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"STOP_ALL\",\"expiresAt\":1}", Reason::MALFORMED},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_CONFIG\",\"cooldownS\":121,\"expiresAt\":1}", Reason::INVALID_VALUE},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_CONFIG\",\"cooldownS\":0,\"expiresAt\":1}", Reason::INVALID_VALUE},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_CONFIG\",\"runLimitS\":601,\"expiresAt\":1}", Reason::INVALID_VALUE},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_CONFIG\",\"runLimitS\":600,\"cooldownS\":1,\"expiresAt\":1}", Reason::NONE},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_ACTUATOR\",\"actuator\":\"pump\",\"power\":0,\"source\":\"RULE\",\"quiet\":\"yes\",\"expiresAt\":1}", Reason::INVALID_VALUE},
+      {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_ACTUATOR\",\"actuator\":\"pump\",\"power\":70,\"source\":\"MANUAL\",\"leaseS\":25,\"renew\":1,\"expiresAt\":1}", Reason::INVALID_VALUE},
       {"{\"v\":1,\"cmdId\":\"a\",\"type\":\"SET_CONFIG\",\"chimesEnabled\":\"yes\",\"expiresAt\":1}", Reason::INVALID_VALUE},
   };
   for (auto& c : cases) {

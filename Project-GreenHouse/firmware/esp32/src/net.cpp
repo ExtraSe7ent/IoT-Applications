@@ -27,6 +27,7 @@ struct CmdMsg {
 
 esp_mqtt_client_handle_t client = nullptr;
 QueueHandle_t commands = nullptr;
+QueueHandle_t published = nullptr;  // PUBACKed message ids, for loop()
 volatile bool connected = false, justConnected = false, justLost = false;
 char uri[96];
 char ipText[16] = "";
@@ -57,6 +58,9 @@ void onMqtt(void*, esp_event_base_t, int32_t id, void* data) {
     case MQTT_EVENT_DISCONNECTED:
       if (connected) justLost = true;
       connected = false;
+      break;
+    case MQTT_EVENT_PUBLISHED:
+      xQueueSend(published, &e->msg_id, 0);  // full: that Reading counts as overdue and is sent again
       break;
     case MQTT_EVENT_DATA: {
       // Commands are small and arrive in one piece; anything split or oversized is dropped.
@@ -102,6 +106,7 @@ void startMqtt() {
 
 void begin(const char*) {
   commands = xQueueCreate(4, sizeof(CmdMsg));
+  published = xQueueCreate(32, sizeof(int));
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.persistent(false);  // never write the Wi-Fi password to the ESP32's own flash area
@@ -146,10 +151,15 @@ bool takeLost() {
   return true;
 }
 
-bool publish(const char* topic, const char* payload, size_t len, bool retain) {
+bool publish(const char* topic, const char* payload, size_t len, bool retain, int* msgId) {
   if (client == nullptr || !connected) return false;
-  return esp_mqtt_client_enqueue(client, topic, payload, static_cast<int>(len), 1, retain ? 1 : 0, true) >= 0;
+  const int id = esp_mqtt_client_enqueue(client, topic, payload, static_cast<int>(len), 1, retain ? 1 : 0, true);
+  if (id < 0) return false;
+  if (msgId != nullptr) *msgId = id;
+  return true;
 }
+
+bool takePublished(int& msgId) { return published != nullptr && xQueueReceive(published, &msgId, 0) == pdTRUE; }
 
 bool popCommand(char* buf, size_t cap, size_t& len) {
   CmdMsg m;

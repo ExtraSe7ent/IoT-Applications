@@ -1,4 +1,4 @@
-import type { Day, Schedule, ScheduleInput } from "@greenhouse/contract";
+import type { Day, Schedule, ScheduleInput, ServerSettings } from "@greenhouse/contract";
 import { BURST_DEFAULTS, DAYS } from "@greenhouse/contract/constants";
 import { BellOff, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -8,13 +8,14 @@ import { api } from "../lib/api.ts";
 import { useLive } from "../lib/live.tsx";
 import { pumpMinOf } from "../lib/power.ts";
 import { useCan } from "../lib/session.tsx";
-import { DAY, errorText, fieldErrors, scheduleSentence } from "../lib/text.ts";
+import { DAY, errorText, fieldErrors, pausedText, scheduleSentence } from "../lib/text.ts";
 import { useToast } from "../lib/toasts.tsx";
 import { useApi } from "../lib/useApi.ts";
 import { VIEW_ONLY, burstText } from "./Rules.tsx";
 
 export function Schedules() {
   const list = useApi<{ data: Schedule[] }>("/schedules");
+  const settings = useApi<ServerSettings>("/settings").data;
   const { state } = useLive();
   const pumpMin = pumpMinOf(state);
   const blocked = useCan("OPERATOR") ? null : VIEW_ONLY;
@@ -30,7 +31,7 @@ export function Schedules() {
       {editing === "NEW"
         ? <ScheduleForm schedule={null} onClose={close} />
         : !editing && <Action tone="primary" blocked={blocked} onClick={() => setEditing("NEW")}><Plus aria-hidden />Thêm lịch</Action>}
-      <Status isLoading={list.isLoading} error={list.error} isEmpty={!schedules.length} retry={list.reload} empty={<p>Chưa có lịch nào. Ví dụ: Thứ Hai, Thứ Tư, Thứ Sáu từ 03:15 đến 05:45 bật đèn trần 80 %.</p>} />
+      <Status isLoading={list.isLoading} error={list.error} isEmpty={!schedules.length} retry={list.reload} empty={<p>Chưa có lịch nào. Ví dụ: Thứ Hai, Thứ Tư, Thứ Sáu từ 03:15 đến 05:45 bật đèn sưởi 80 %.</p>} />
       <ul className="rules">
         {schedules.map((s) => (editing !== "NEW" && editing?.id === s.id
           ? <li key={s.id} className="is-editing"><ScheduleForm schedule={s} onClose={close} /></li>
@@ -40,6 +41,7 @@ export function Schedules() {
               <p>{scheduleSentence(s, pumpMin)}</p>
               {s.targets.some((t) => t.actuator === "pump") && <p className="hint">{burstText(s)}</p>}
               {!s.chime && <p className="hint quiet"><BellOff aria-hidden />Không kêu khi chạy</p>}
+              {s.pausedReason && <p className="notice">{pausedText(s.pausedReason, settings)}</p>}
               <div className="row">
                 <Action blocked={blocked} className="small" onClick={() => setEditing(s)}><Pencil aria-hidden />Sửa</Action>
                 <Action blocked={blocked} className="small" onClick={() => setDeleting(s)}><Trash2 aria-hidden />Xóa</Action>
@@ -57,7 +59,8 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
   const pumpMin = pumpMinOf(state);
   const toast = useToast();
   const [f, setF] = useState({
-    name: schedule?.name ?? "", targets: draftOf(schedule?.targets, pumpMin, "ceilingLight"), days: schedule?.days ?? ([...DAYS] as Day[]), start: schedule?.start ?? "06:00", end: schedule?.end ?? "07:00",
+    name: schedule?.name ?? "", targets: draftOf(schedule?.targets, pumpMin, null), days: schedule?.days ?? ([] as Day[]), // a new Schedule starts with nothing chosen (2026-12-20)
+    start: schedule?.start ?? "06:00", end: schedule?.end ?? "07:00",
     burstS: String(schedule?.burstS ?? BURST_DEFAULTS.burstS), restS: String(schedule?.restS ?? BURST_DEFAULTS.restS), chime: schedule?.chime ?? true,
   });
   const [error, setError] = useState<unknown>(null);
@@ -74,6 +77,7 @@ function ScheduleForm({ schedule, onClose }: { schedule: Schedule | null; onClos
   const title = schedule ? "Sửa lịch" : "Thêm lịch";
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (problem) { toast({ tone: "bad", title: "Chưa lưu được lịch", detail: problem }); return; }
     setIsBusy(true); setError(null);
     api(schedule ? `/schedules/${schedule.id}` : "/schedules", schedule ? "PATCH" : "POST", body).then(
       () => { toast({ tone: "ok", title: `Đã lưu lịch “${f.name}”` }); onClose(true); },

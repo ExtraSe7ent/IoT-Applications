@@ -1,4 +1,5 @@
-import type { ActuatorId, SystemState } from "@greenhouse/contract";
+import { BURST_DEFAULTS, CHECK_GRACE_S } from "@greenhouse/contract/constants";
+import type { ActuatorId, Schedule, ServerSettings, SystemState, ThresholdRule } from "@greenhouse/contract";
 import { BellRing } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Alerts } from "../components/Alerts.tsx";
@@ -8,9 +9,10 @@ import { api } from "../lib/api.ts";
 import { useCommand } from "../lib/commands.tsx";
 import { useIsStale, useLive, useNow } from "../lib/live.tsx";
 import { toPower, toShown } from "../lib/power.ts";
-import { ACTUATOR, DEVICES, SOURCE, errorText, reasonText } from "../lib/text.ts";
+import { ACTUATOR, DEVICES, SOURCE, errorText, number, reasonText } from "../lib/text.ts";
 import { formatDuration } from "../lib/time.ts";
 import { useToast } from "../lib/toasts.tsx";
+import { useApi } from "../lib/useApi.ts";
 import { useControlBlock } from "../lib/useControlBlock.ts";
 
 /** While a device is on, a new power is sent once the person has stopped changing it for this long. */
@@ -21,25 +23,47 @@ export function Control() {
   const { state } = useLive();
   const send = useCommand();
   const blocked = useControlBlock();
+  const toast = useToast();
+  const { data: settings } = useApi<ServerSettings>("/settings");
+  // The server plays the tune again 3 s after each one ends until it is switched off; the switch follows state.isLocating.
+  const locate = (isOn: boolean) => api("/locate", "PUT", { isOn }).then(
+    () => toast({ tone: "ok", title: isOn ? "Đang phát nhạc tìm nhà kính" : "Đã tắt nhạc tìm nhà kính" }),
+    (e: unknown) => toast({ tone: "bad", title: "Chưa đổi được", detail: errorText(e) }));
+  // Only to say how long each running Rule or Schedule runs the pump.
+  const rules = useApi<{ data: ThresholdRule[] }>("/rules").data?.data ?? [];
+  const schedules = useApi<{ data: Schedule[] }>("/schedules").data?.data ?? [];
+  const findRule: FindRule = (kind, ruleId) => (kind === "RULE" ? rules.find((r) => r.id === ruleId) : schedules.find((r) => r.id === ruleId));
+  // The Node reports its settings only with its next telemetry, so the switch shows the person's choice at once
+  // until the Node reports the same; a refusal or a failed send puts it back to what the Node has.
+  const chimes = state?.nodeSettings?.chimesEnabled ?? false;
+  const [chimeWish, setChimeWish] = useState<boolean | null>(null);
+  if (chimeWish !== null && chimeWish === chimes) setChimeWish(null);
+  const setChimes = (v: boolean) => {
+    setChimeWish(v);
+    void send({ type: "SET_CONFIG", chimesEnabled: v }).then((o) => { if (o !== "CONFIRMED" && o !== "LATE_CONFIRMED" && o !== "DUPLICATE") setChimeWish(null); });
+  };
   if (!state) return <p className="empty">Đang tải…</p>;
   return (
     <>
       <Alerts />
       <div className="panels">
-        {DEVICES.map((id) => <ActuatorPanel key={id} id={id} state={state} />)}
+        {DEVICES.map((id) => <ActuatorPanel key={id} id={id} state={state} checkS={settings?.manualLeaseS} holdOffMinutes={settings?.holdOffMinutes} findRule={findRule}
+          hasAutomation={[...rules, ...schedules].some((r) => r.isEnabled && r.targets.some((t) => t.actuator === id))} />)}
       </div>
       <section className="panel" aria-labelledby="am-thanh">
         <h2 id="am-thanh"><BellRing aria-hidden />Âm thanh trên nhà kính</h2>
-        <div className="setting"><div><strong>Báo hiệu bằng còi</strong><p>Kêu khi bật, tắt, bị từ chối và khi có cảnh báo. Từng luật, từng lịch còn có công tắc “Kêu khi chạy” riêng.</p></div>
-          <Switch label="Báo hiệu bằng còi" checked={state.nodeSettings?.chimesEnabled ?? false} blocked={blocked} onChange={(chimesEnabled) => void send({ type: "SET_CONFIG", chimesEnabled })} /></div>
-        <div className="setting"><div><strong>Tìm nhà kính</strong><p>Phát một đoạn nhạc 5 giây để biết bộ nào đang nối với trang này.</p></div>
-          <Action blocked={blocked} onClick={() => void send({ type: "LOCATE" })}>Phát nhạc</Action></div>
+        <div className="setting"><div><strong>Báo hiệu bằng còi</strong><p>Kêu khi bật, tắt, bị từ chối và khi có cảnh báo.</p></div>
+          <Switch label="Báo hiệu bằng còi" checked={chimeWish ?? chimes} blocked={blocked} onChange={setChimes} /></div>
+        <div className="setting"><div><strong>Tìm nhà kính</strong><p>Phát một đoạn nhạc để biết bộ nào đang nối.</p></div>
+          <Switch label="Tìm nhà kính" checked={state.isLocating} blocked={blocked} onChange={(isOn) => void locate(isOn)} /></div>
       </section>
     </>
   );
 }
 
-function ActuatorPanel({ id, state }: { id: ActuatorId; state: SystemState }) {
+type FindRule = (kind: "RULE" | "SCHEDULE", ruleId: number) => ThresholdRule | Schedule | undefined;
+
+function ActuatorPanel({ id, state, checkS, holdOffMinutes, findRule, hasAutomation }: { id: ActuatorId; state: SystemState; checkS: number | undefined; holdOffMinutes: number | undefined; findRule: FindRule; hasAutomation: boolean }) {
   const send = useCommand();
   const toast = useToast();
   const isStale = useIsStale();
@@ -84,18 +108,32 @@ function ActuatorPanel({ id, state }: { id: ActuatorId; state: SystemState }) {
   // On: a new power goes out by itself once the person stops changing it. Off: it is only chosen until "Bật".
   const isChanging = isOn && draft !== null && isPowerOk && draft !== sentFor && toPower(draft, min) !== x!.power;
   const latest = useRef(sendPower);
+  // Whole seconds since the last change, kept per draft so a new pick starts again at 3.
+  const [passed, setPassed] = useState<{ draft: number | null; seconds: number }>({ draft: null, seconds: 0 });
+  const secondsLeft = SEND_AFTER_MS / 1000 - (passed.draft === draft ? passed.seconds : 0);
   useEffect(() => { latest.current = sendPower; });
   useEffect(() => {
     if (!isChanging || draft === null) return;
+    const ticks = [1, 2].map((n) => setTimeout(() => setPassed({ draft, seconds: n }), n * 1000));
     const t = setTimeout(() => latest.current(draft), SEND_AFTER_MS);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); ticks.forEach(clearTimeout); };
   }, [isChanging, draft]);
 
   const status = !x ? "Chưa rõ" : isPump && pump?.state === "FAULT" ? "Đang báo lỗi" : isOn ? `Đang bật ${shownNow} %` : "Đang tắt";
+  // What drives this device automatically, and the timing only the server knows (the pump's Burst and rest).
+  const driver = state.running.find((r) => r.actuators.includes(id));
+  const rule = driver && findRule(driver.kind, driver.id);
+  const burst = isPump ? driver?.pumpBurst : undefined;
+  const burstLeft = burst ? Math.max(0, Math.ceil((Date.parse(burst.until) - now) / 1000) * 1000) : 0;
+  const isAuto = isOn && !!x?.source && x.source !== "MANUAL";
+  const lightEnds = !isPump && isAuto && rule && ("end" in rule ? `tự tắt lúc ${rule.end}` : offWhen(rule));
+  const resting = isPump && !isOn && mode.mode === "AUTO" && burst?.phase === "REST" && burstLeft > 0;
   const details = [
     isOn && x?.source && `Do ${SOURCE[x.source].toLowerCase()} bật`,
-    isPump && isOn && `tự tắt sau ${formatDuration(left(pump?.runRemainingMs))}`,
-    cooldown > 0 && mode.mode === "AUTO" && `luật và lịch chờ thêm ${formatDuration(cooldown)} mới bật lại`,
+    isPump && isAuto && `tự tắt sau ${formatDuration(burst?.phase === "ON" ? Math.min(burstLeft, left(pump?.runRemainingMs)) : left(pump?.runRemainingMs))}`,
+    lightEnds,
+    resting && `Đang nghỉ giữa các lần, tự bật lại sau ${formatDuration(burstLeft)}`,
+    !resting && cooldown > 0 && mode.mode === "AUTO" && hasAutomation && `luật và lịch chờ thêm ${formatDuration(cooldown)} mới bật lại`,
     isStale && "theo số liệu lần cuối",
   ].filter(Boolean).join(", ");
   const toAuto = () => api(`/actuators/${id}/mode`, "PUT", { mode: "AUTO" }).then(
@@ -116,19 +154,40 @@ function ActuatorPanel({ id, state }: { id: ActuatorId; state: SystemState }) {
         <div className="quick" role="group" aria-label="Chọn nhanh công suất">
           {QUICK.map((v) => <button key={v} type="button" className="button plain small" aria-pressed={shown === v} onClick={() => pick(v)}>{v} %</button>)}
         </div>
-        <p className="hint" aria-live="polite">{isChanging ? `Sẽ đổi sang ${shown} % khi bạn ngừng chỉnh 3 giây.` : !isOn ? "Chọn mức rồi bấm Bật." : " "}</p>
+        <p className="hint power-hint" aria-live="polite">{isChanging ? `Đổi sang công suất ${shown} % sau ${secondsLeft} giây.` : ""}</p>
       </div>
       <div className="onoff" role="group" aria-label={`Bật hoặc tắt ${ACTUATOR[id]}`}>
         <Action aria-pressed={isOn} blocked={(isOn ? generalBlock : onBlock) ?? powerBlock} onClick={() => sendPower(shown)}>Bật</Action>
         <Action aria-pressed={!!x && !isOn} blocked={generalBlock} onClick={() => { setDraft(null); setSentFor(null); void send({ type: "SET_ACTUATOR", actuator: id, power: 0 }); }}>Tắt</Action>
       </div>
-      {isPump && state.nodeSettings && <p className="hint">Mỗi lần bật, bơm tự tắt sau {formatDuration(state.nodeSettings.runLimitS * 1000)}: giới hạn an toàn trong Quản trị.</p>}
+      {/* While a device is on by hand, or the light by a Rule or Schedule, the server checks in every checkS; lose the server or
+          the network and the greenhouse switches it off. Count down to the next check: the reported Lease less the spare
+          CHECK_GRACE_S. Off: nothing to check. A pump Burst is short and ends on its own, so it shows none. */}
+      {isOn && (x?.source === "MANUAL" || !isPump) && (x?.leaseRemainingMs != null
+        ? <p className="hint">Kiểm tra kết nối trong {Math.max(0, left(x.leaseRemainingMs) / 1000 - CHECK_GRACE_S)} giây.</p>
+        : checkS !== undefined && <p className="hint">Kiểm tra kết nối trong {checkS} giây.</p>)}
       <div className="mode">
         {mode.mode === "AUTO"
-          ? <p><strong>Tự động.</strong> Luật và lịch được quyền bật tắt. Bấm Bật hoặc Tắt ở trên thì chuyển sang thủ công.</p>
-          : <><p><strong>Thủ công.</strong> {mode.holdOffUntil ? `Trở về tự động sau ${formatDuration(Math.max(0, Date.parse(mode.holdOffUntil) - now))}.` : "Luật và lịch không được đụng vào cho tới khi tắt."}</p>
-            <Action blocked={generalBlock} className="small" onClick={() => void toAuto()}>Trả về tự động ngay</Action></>}
+          ? <><p>{!isOn && !driver ? "Chưa có chức năng được yêu cầu." : <><strong>Chế độ tự động.</strong> Chức năng Luật và Lịch được quyền bật, tắt và điều chỉnh công suất.</>}</p>
+            {state.running.filter((r) => r.actuators.includes(id)).map((r) => (
+              <p key={`${r.kind}-${r.id}`} className="hint">{SOURCE[r.kind]} “{r.name}” {isPump ? burstText(findRule(r.kind, r.id)) : "đang bật đèn sưởi."}</p>))}</>
+          : <><p><strong>{mode.holdOffUntil ? "Thủ công." : "Chế độ thủ công."}</strong> {mode.holdOffUntil ? `Trở về tự động sau ${formatDuration(Math.min(Math.max(0, Date.parse(mode.holdOffUntil) - now), (holdOffMinutes ?? Infinity) * 60_000))}.` : "Tạm thời vô hiệu hóa chức năng Luật và Lịch."}</p>
+            <Action blocked={generalBlock} className="small" onClick={() => void toAuto()}>Trả về chế độ tự động</Action></>}
       </div>
     </section>
   );
+}
+
+/** "bơm 10 giây, nghỉ 10 giây mỗi lần": the values the user set (the server adds its own 1 s margin to the rest, not shown). */
+function burstText(rule: ThresholdRule | Schedule | undefined): string {
+  const burstS = rule?.burstS ?? BURST_DEFAULTS.burstS;
+  const restS = rule?.restS ?? BURST_DEFAULTS.restS;
+  return `bơm ${formatDuration(burstS * 1000)}, nghỉ ${formatDuration(restS * 1000)} mỗi lần.`;
+}
+
+/** When a Threshold Rule lets the light go: "tự tắt khi nhiệt độ lên tới 30 °C". */
+function offWhen(r: ThresholdRule): string {
+  const metric = r.metric === "HUMIDITY" ? "độ ẩm" : "nhiệt độ";
+  const unit = r.metric === "HUMIDITY" ? " %" : " °C";
+  return `tự tắt khi ${metric} ${r.onWhen === "BELOW" ? "lên tới" : "xuống tới"} ${number(r.offAt, r.offAt % 1 ? 1 : 0)}${unit}`;
 }
