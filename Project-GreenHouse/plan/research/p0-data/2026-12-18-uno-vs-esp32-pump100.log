@@ -1,0 +1,87 @@
+   2.9s ESP32 [uno] raw t=32767 h=32767 -> 3276.7 C, 3276.7 %
+   3.7s UNO   T:24.2,H:59,RAIN_ADC:153,WET:85%
+   5.8s UNO   T:24.2,H:59,RAIN_ADC:154,WET:84%
+   6.6s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+   7.8s UNO   T:24.2,H:59,RAIN_ADC:155,WET:84%
+   9.8s UNO   T:24.2,H:59,RAIN_ADC:155,WET:84%
+  10.3s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  11.8s UNO   T:24.2,H:59,RAIN_ADC:155,WET:84%
+  13.9s UNO   T:24.2,H:59,RAIN_ADC:156,WET:84%
+  14.0s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  15.9s UNO   T:24.2,H:59,RAIN_ADC:156,WET:84%
+  17.7s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  18.0s UNO   T:24.2,H:59,RAIN_ADC:155,WET:84%
+  20.0s UNO   T:24.2,H:59,RAIN_ADC:155,WET:84%
+  21.4s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  22.0s UNO   T:24.2,H:59,RAIN_ADC:155,WET:84%
+  24.0s UNO   T:24.2,H:59,RAIN_ADC:155,WET:84%
+  25.1s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  25.6s ESP32 [start] motor 1 power 100% for 15 s (kick 300 ms at 100%)
+  26.1s UNO   T:24.2,H:59,RAIN_ADC:156,WET:84%
+  28.1s UNO   T:24.2,H:59,RAIN_ADC:157,WET:84%
+  28.8s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  30.1s UNO   T:24.2,H:59,RAIN_ADC:157,WET:84%
+  32.2s UNO   T:24.2,H:59,RAIN_ADC:158,WET:84%
+  32.5s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  34.2s UNO   T:24.2,H:59,RAIN_ADC:159,WET:84%
+  36.2s UNO   T:24.2,H:59,RAIN_ADC:160,WET:84%
+  36.3s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  38.3s UNO   T:24.2,H:59,RAIN_ADC:161,WET:84%
+  39.9s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  40.3s UNO   T:24.2,H:59,RAIN_ADC:162,WET:84%
+  40.4s ESP32 [stop] motor 1 off after 14800 ms
+  40.4s ESP32 [start] motor 1 power 100% for 15 s (kick 300 ms at 100%)
+  42.3s UNO   T:24.2,H:59,RAIN_ADC:163,WET:84%
+  43.6s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  44.4s UNO   T:24.2,H:59,RAIN_ADC:164,WET:83%
+  46.4s UNO   T:24.2,H:59,RAIN_ADC:165,WET:83%
+  47.3s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  48.4s UNO   T:24.2,H:59,RAIN_ADC:166,WET:83%
+  50.5s UNO   T:24.2,H:59,RAIN_ADC:167,WET:83%
+  51.0s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  52.5s UNO   T:24.2,H:59,RAIN_ADC:168,WET:83%
+  54.5s UNO   T:24.2,H:59,RAIN_ADC:169,WET:83%
+  54.7s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  56.6s UNO   T:24.2,H:59,RAIN_ADC:170,WET:83%
+  58.4s ESP32 [stop] motor 1 off after 15000 ms
+  58.4s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  58.6s UNO   T:24.2,H:59,RAIN_ADC:171,WET:83%
+  60.6s UNO   T:24.2,H:59,RAIN_ADC:172,WET:83%
+  62.1s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  62.6s UNO   T:24.2,H:59,RAIN_ADC:172,WET:83%
+  64.7s UNO   T:24.2,H:59,RAIN_ADC:173,WET:83%
+  65.8s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  66.7s UNO   T:24.2,H:59,RAIN_ADC:174,WET:82%
+  68.7s UNO   T:24.2,H:59,RAIN_ADC:175,WET:82%
+  69.5s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  70.8s UNO   T:24.2,H:59,RAIN_ADC:176,WET:82%
+  72.8s UNO   T:24.2,H:59,RAIN_ADC:177,WET:82%
+  73.2s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  74.8s UNO   T:24.2,H:59,RAIN_ADC:178,WET:82%
+  76.9s UNO   T:24.2,H:59,RAIN_ADC:179,WET:82%
+  76.9s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  78.9s UNO   T:24.2,H:59,RAIN_ADC:179,WET:82%
+  80.6s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  80.9s UNO   T:24.2,H:59,RAIN_ADC:180,WET:82%
+  83.0s UNO   T:24.2,H:59,RAIN_ADC:181,WET:82%
+  84.2s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  85.0s UNO   T:24.2,H:59,RAIN_ADC:182,WET:82%
+  87.0s UNO   T:24.2,H:59,RAIN_ADC:182,WET:82%
+  87.9s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  89.1s UNO   T:24.2,H:59,RAIN_ADC:183,WET:82%
+  91.1s UNO   T:24.2,H:59,RAIN_ADC:184,WET:82%
+  91.6s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  93.1s UNO   T:24.2,H:59,RAIN_ADC:185,WET:81%
+  95.1s UNO   T:24.2,H:59,RAIN_ADC:185,WET:81%
+  95.3s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  97.2s UNO   T:24.2,H:59,RAIN_ADC:186,WET:81%
+  99.0s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+  99.2s UNO   T:24.2,H:59,RAIN_ADC:186,WET:81%
+ 101.2s UNO   T:24.2,H:59,RAIN_ADC:187,WET:81%
+ 102.7s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+ 103.3s UNO   T:24.2,H:59,RAIN_ADC:188,WET:81%
+ 105.3s UNO   T:24.2,H:59,RAIN_ADC:189,WET:81%
+ 106.4s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
+ 107.3s UNO   T:24.1,H:59,RAIN_ADC:189,WET:81%
+ 109.4s UNO   T:24.2,H:59,RAIN_ADC:190,WET:81%
+ 110.1s ESP32 [uno] raw t=242 h=590 -> 24.2 C, 59.0 %
