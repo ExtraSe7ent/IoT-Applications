@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web app's own colours (FE_web/src/styles.css :root), so the frame matches the page. -->
+<resources>
+    <color name="pine">#17352B</color>
+    <color name="on_pine">#E9F2EE</color>
+    <color name="leaf">#7FD1A0</color>
+    <color name="plane">#EAF0ED</color>
+    <color name="ink">#14231D</color>
+    <color name="ink_2">#4C5C55</color>
+</resources>

@@ -1,5 +1,5 @@
 // Puts the Modules together. main.ts gives it the real Broker and Clock, the tests give it fakes.
-import { ACTUATOR_IDS, type ActuatorId, type Alert, type LiveMessage, type ModeState, type SystemState } from "@greenhouse/contract";
+import { ACTUATOR_IDS, type ActuatorId, type Alert, type AlertCode, type LiveMessage, type ModeState, type SystemState } from "@greenhouse/contract";
 import { Commands } from "./commands.ts";
 import { buildHttp } from "./http.ts";
 import { Ingest } from "./ingest.ts";
@@ -77,13 +77,44 @@ export async function createApp(o: AppOptions) {
   /** What can change without any message arriving. */
   const slowParts = (s: SystemState) => JSON.stringify([s.isBrokerConnected, s.node.isOnline, s.isStale, s.alerts, s.modes, s.running, s.isLocating, s.maintenance]);
 
+  // ---- Alert log for phone notifications ----
+  // The phone shows these texts as they are, so they live on the server; they match the web's (FE_web/src/lib/text.ts).
+  const ALERT_TEXT: Record<AlertCode, { title: string; body: string; okTitle: string }> = {
+    NODE_OFFLINE: { title: "Nhà kính chưa kết nối", body: "Chưa thể gửi lệnh; hãy kiểm tra nguồn điện và Wi-Fi của nhà kính.", okTitle: "Nhà kính đã kết nối lại" },
+    DATA_STALE: { title: "Dữ liệu đã cũ", body: "Chưa có số đo mới trong thời gian cho phép.", okTitle: "Đã có số đo mới" },
+    SENSOR_FAULT: { title: "Cảm biến không cho số đo", body: "Bơm bị khóa cho tới khi cảm biến đo lại được.", okTitle: "Cảm biến đã đo lại được" },
+    PUMP_FAULT: { title: "Bơm đang báo lỗi", body: "Nhà kính đã tự tắt bơm để an toàn và sẽ tự mở khóa khi hết lỗi.", okTitle: "Bơm đã hết lỗi" },
+    RULE_NO_EFFECT: { title: "Đã tạm dừng vì bơm không có tác dụng", body: "Bơm nhiều lượt liên tiếp mà độ ẩm không tăng lên. Kiểm tra nước và vòi phun rồi bật lại.", okTitle: "Đã bật lại" },
+    RULE_NO_HEAT: { title: "Đã tạm dừng vì đèn sưởi không làm ấm", body: "Đèn sưởi bật lâu mà nhiệt độ không tăng lên. Kiểm tra bóng đèn rồi bật lại.", okTitle: "Đã bật lại" },
+  };
+  /** The first 30 s after a start only learn what is on, so a restart does not send "kết nối lại" for the Node it has not heard yet. */
+  const QUIET_START_MS = 30_000;
+  const startedAt = clock.now();
+  let shownAlerts = new Map<string, Alert>();
+  const alertKey = (a: Alert) => `${a.code}|${a.ruleKind ?? ""}|${a.ruleId ?? ""}`;
+  function logAlertChanges(alerts: Alert[]) {
+    const now = new Map(alerts.map((a) => [alertKey(a), a]));
+    const isQuiet = clock.now() - startedAt < QUIET_START_MS;
+    const log = (a: Alert, level: "alert" | "ok") => {
+      if (isQuiet) return;
+      const t = ALERT_TEXT[a.code];
+      const name = a.ruleName ? `${a.ruleKind === "SCHEDULE" ? "Lịch" : "Luật"} "${a.ruleName}": ` : "";
+      http.pushAlert(store.insertAlertLog({ at: clock.now(), kind: a.code, level, title: level === "alert" ? `${name}${t.title}` : `${name}${t.okTitle}`, body: level === "alert" ? t.body : "" }));
+    };
+    for (const [k, a] of now) if (!shownAlerts.has(k)) log(a, "alert");
+    for (const [k, a] of shownAlerts) if (!now.has(k)) log(a, "ok");
+    shownAlerts = now;
+  }
+
   function tick() {
     commands.expireDue(clock.now());
     link.endHoldOffs(clock.now());
     runner.tick();
     repeatLocate(clock.now());
     dropOldSessions();
-    if (slowParts(state()) !== lastPushed) pushState();
+    const s = state();
+    logAlertChanges(s.alerts);
+    if (slowParts(s) !== lastPushed) pushState();
   }
 
   const http = await buildHttp({

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nhà kính thông minh</string>
+    <string name="offline_title">Không kết nối được máy chủ</string>
+    <string name="offline_body">Máy chủ chưa chạy hoặc điện thoại chưa có mạng.</string>
+    <string name="retry">Thử lại</string>
+    <string name="downloading">Đang tải %1$s về thư mục Tải xuống</string>
+    <string name="download_refused">Không tải tệp từ trang khác.</string>
+    <string name="no_browser">Không có trình duyệt để mở liên kết này.</string>
+    <string name="ch_alert">Cảnh báo nhà kính</string>
+    <string name="ch_ok">Đã ổn trở lại</string>
+    <string name="ch_watch">Đang theo dõi</string>
+    <string name="watch_ongoing">Đang theo dõi nhà kính</string>
+    <string name="watch_stopped">Đã ngừng theo dõi nhà kính</string>
+    <string name="watch_stopped_body">Mở app và bật lại thông báo (mật khẩu đã đổi hoặc quyền theo dõi đã hết hạn).</string>
+</resources>

@@ -1,0 +1,7 @@
+# Khóa ký APK: giữ riêng, không chia sẻ
+keystore.properties
+*.jks
+local.properties
+.gradle/
+.kotlin/
+build/

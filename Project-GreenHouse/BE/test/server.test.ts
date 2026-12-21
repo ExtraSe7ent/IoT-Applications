@@ -572,3 +572,39 @@ it("loses nothing over a restart, and logs the schedule it missed instead of mak
   expect(log.filter((d: { outcome: string }) => d.outcome === "MISSED")).toHaveLength(1);
   expect(b.commands()).toHaveLength(0);
 });
+
+describe("phone notifications", () => {
+  const watchToken = async (who = "xem") => (await g.call(who, "POST", "/api/watch-tokens")).body.token as string;
+  const asPhone = (token: string, method: "GET" | "DELETE", url: string) =>
+    g.app.http.inject({ method, url, headers: { host: ORIGIN.host, authorization: `Bearer ${token}` } });
+  it("gives a logged-in viewer a token that reads alerts but cannot control anything", async () => {
+    const token = await watchToken();
+    expect((await asPhone(token, "GET", "/api/watch/alerts")).statusCode).toBe(200);
+    const control = await g.app.http.inject({ method: "GET", url: "/api/state", headers: { host: ORIGIN.host, authorization: `Bearer ${token}` } });
+    expect(control.statusCode).toBe(401);
+    expect((await g.app.http.inject({ method: "GET", url: "/api/watch/alerts" })).statusCode).toBe(401);
+    expect((await asPhone("x".repeat(43), "GET", "/api/watch/alerts")).statusCode).toBe(401);
+  });
+  it("logs an alert once when it appears and once when it clears, numbered, but not in the first 30 s", async () => {
+    const token = await watchToken();
+    g.node.offline(); g.clock.advance(1_000); g.node.online(); g.node.telemetry();
+    expect((await asPhone(token, "GET", "/api/watch/alerts")).json().data).toEqual([]);
+    g.clock.advance(30_000); g.node.telemetry();
+    g.node.offline(); g.clock.advance(2_000); g.clock.advance(2_000);
+    g.node.online(); g.node.telemetry(); g.clock.advance(1_000);
+    const all = (await asPhone(token, "GET", "/api/watch/alerts")).json().data;
+    expect(all.filter((a: { kind: string }) => a.kind === "NODE_OFFLINE").map((a: { level: string; title: string }) => [a.level, a.title])).toEqual([
+      ["alert", "Nhà kính chưa kết nối"], ["ok", "Nhà kính đã kết nối lại"],
+    ]);
+    const last = all.at(-1).id;
+    expect((await asPhone(token, "GET", `/api/watch/alerts?after=${last}`)).json().data).toEqual([]);
+  });
+  it("ends the token when the phone stops watching or the password changes", async () => {
+    const token = await watchToken();
+    expect((await asPhone(token, "DELETE", "/api/watch-tokens/current")).statusCode).toBe(204);
+    expect((await asPhone(token, "GET", "/api/watch/alerts")).statusCode).toBe(401);
+    const second = await watchToken();
+    await g.call("quan-tri", "PATCH", "/api/users/xem", { password: "a-new-password-123" });
+    expect((await asPhone(second, "GET", "/api/watch/alerts")).statusCode).toBe(401);
+  });
+});

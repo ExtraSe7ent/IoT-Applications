@@ -1,5 +1,7 @@
 // REST and WebSocket (CONTRACT.md §4, §5). Thin: checks who is asking and what they send, then calls the Modules.
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import type { ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import cookie from "@fastify/cookie";
 import helmet from "@fastify/helmet";
@@ -12,20 +14,24 @@ import {
 import Fastify, { type FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import { z } from "zod";
-import { Auth, SESSION_MS, hasRole, hashPassword } from "./auth.ts";
+import { Auth, SESSION_MS, hasRole, hashPassword, hashToken } from "./auth.ts";
 import { AppError, Commands } from "./commands.ts";
 import type { NodeLink } from "./node-link.ts";
 import type { Clock } from "./seams.ts";
-import { iso, toPoint, type Store, type StoredMetric } from "./store.ts";
+import { iso, toPoint, type AlertLogEntry, type Store, type StoredMetric } from "./store.ts";
 
 declare module "fastify" {
-  interface FastifyContextConfig { role?: Role | "PUBLIC" }
+  interface FastifyContextConfig { role?: Role | "PUBLIC" | "WATCH" }
   interface FastifyRequest { user: { username: string; role: Role } | null; auditName: string | null }
 }
 
 const COOKIE = "__Host-session"; // the prefix makes browsers insist on Secure, Path=/ and no Domain
 const MAX_SOCKETS = 100;
 const DAY_MS = 86_400_000;
+const WATCH_MS = 30 * DAY_MS;
+const MAX_STREAMS = 20;
+const PING_MS = 15_000;
+const bearer = (req: FastifyRequest) => /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(req.headers.authorization ?? "")?.[1];
 
 export interface HttpDeps {
   store: Store; clock: Clock; link: NodeLink; commands: Commands;
@@ -81,6 +87,14 @@ export async function buildHttp(d: HttpDeps) {
     if (!req.url.startsWith("/api")) return;
     if (req.is404) throw notFound("route");
     const needed = req.routeOptions.config.role ?? "ADMIN"; // a route that forgot to say is closed, not open
+    // A Watch Token comes in a header the browser never adds by itself, so another site cannot use it: no Origin check.
+    // It reads alerts and nothing else (decided 2026-12-21).
+    if (needed === "WATCH") {
+      const token = bearer(req);
+      req.user = token ? store.watchTokenUser(hashToken(token), clock.now()) : null;
+      if (!req.user) throw new AppError(401, "NOT_LOGGED_IN", "this watch token is not valid");
+      return;
+    }
     const isUpgrade = req.headers.upgrade !== undefined;
     if ((isUpgrade || (req.method !== "GET" && req.method !== "HEAD")) && req.headers.origin !== `https://${req.headers.host}`) {
       throw new AppError(403, "BAD_ORIGIN", "request from another site");
@@ -393,7 +407,45 @@ export async function buildHttp(d: HttpDeps) {
     }
   };
   /** Closes the connection of anyone who logged out, expired or was deleted. */
-  const dropOldSessions = () => { for (const [s, token] of sockets) if (!auth.userFor(token)) s.close(4401, "session ended"); };
+  const dropOldSessions = () => {
+    for (const [s, token] of sockets) if (!auth.userFor(token)) s.close(4401, "session ended");
+    for (const [res, hash] of streams) if (!store.watchTokenUser(hash, clock.now())) res.end();
+  };
+
+  // ---- Phone notifications (the Android app's Watch Service) ----
+  const watch = { config: { role: "WATCH" as const } };
+  const streams = new Map<ServerResponse, string>();
+  app.post("/api/watch-tokens", viewer, async (req, reply) => {
+    const token = randomBytes(32).toString("base64url");
+    const expiresAt = clock.now() + WATCH_MS;
+    store.insertWatchToken(hashToken(token), by(req), clock.now(), expiresAt);
+    return reply.code(201).send({ token, expiresAt: iso(expiresAt) });
+  });
+  app.delete("/api/watch-tokens/current", watch, async (req, reply) => {
+    store.deleteWatchToken(hashToken(bearer(req)!));
+    return reply.code(204).send();
+  });
+  app.get("/api/watch/alerts", watch, async (req) => {
+    const { after } = z.object({ after: z.coerce.number().int().min(0).default(0) }).parse(req.query);
+    return { data: store.alertLogAfter(after, 50), lastId: store.lastAlertLogId() };
+  });
+  app.get("/api/watch/stream", watch, (req, reply) => {
+    if (streams.size >= MAX_STREAMS) throw new AppError(503, "TOO_MANY_CLIENTS", "too many phones are watching");
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    res.write(": hello\n\n");
+    streams.set(res, hashToken(bearer(req)!));
+    const stopPing = clock.every(PING_MS, () => res.write(": ping\n\n"));
+    res.on("close", () => { stopPing(); streams.delete(res); });
+  });
+  const pushAlert = (a: AlertLogEntry) => {
+    const text = `id: ${a.id}\nevent: alert\ndata: ${JSON.stringify(a)}\n\n`;
+    for (const res of streams.keys()) {
+      if (res.writableLength > 1_000_000) res.destroy();
+      else res.write(text);
+    }
+  };
 
   // ---- The web app itself ----
   if (d.webRoot && existsSync(d.webRoot)) {
@@ -407,5 +459,5 @@ export async function buildHttp(d: HttpDeps) {
     });
   } else app.setNotFoundHandler(() => { throw notFound("page"); });
 
-  return { app, broadcast, dropOldSessions };
+  return { app, broadcast, dropOldSessions, pushAlert };
 }

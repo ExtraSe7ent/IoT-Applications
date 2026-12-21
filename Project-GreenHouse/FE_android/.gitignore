@@ -1,0 +1,10 @@
+# Build output and machine-local files
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+# Signing keys: never committed
+*.jks
+*.keystore

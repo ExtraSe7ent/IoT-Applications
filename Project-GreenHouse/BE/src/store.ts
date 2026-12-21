@@ -21,6 +21,8 @@ export interface NewReading {
   temperature: StoredMetric; humidity: StoredMetric; isReplay: boolean; isSimulated: boolean;
 }
 export interface StoredMode { mode: "AUTO" | "MANUAL"; holdOffUntil: number | null }
+/** One line of the alert log the phone app reads (CONTRACT §4, "Phone notifications"). */
+export interface AlertLogEntry { id: number; at: string; kind: string; level: "alert" | "ok"; title: string; body: string }
 export type NewDecision = Omit<DecisionEntry, "id" | "at"> & { at: number };
 
 export class Store {
@@ -294,8 +296,36 @@ export class Store {
     return r ? { username: r.username as string, role: r.role as Role } : null;
   }
   deleteSession(tokenHash: string) { this.#run("DELETE FROM sessions WHERE token_hash = ?", tokenHash); }
-  deleteSessionsOf(username: string) { this.#run("DELETE FROM sessions WHERE username = ?", username); }
+  /** Also ends the user's Watch Tokens, so a new password stops the phone's notifications too. */
+  deleteSessionsOf(username: string) {
+    this.#run("DELETE FROM sessions WHERE username = ?", username);
+    this.#run("DELETE FROM watch_tokens WHERE username = ?", username);
+  }
   deleteExpiredSessions(now: number) { this.#run("DELETE FROM sessions WHERE expires_at <= ?", now); }
+
+  // ---- Phone notifications ----
+
+  insertWatchToken(tokenHash: string, username: string, at: number, expiresAt: number) {
+    this.#run("DELETE FROM watch_tokens WHERE expires_at <= ?", at);
+    this.#run("INSERT INTO watch_tokens VALUES (?, ?, ?, ?)", tokenHash, username, at, expiresAt);
+  }
+  watchTokenUser(tokenHash: string, now: number): { username: string; role: Role } | null {
+    const r = this.#get("SELECT u.username, u.role FROM watch_tokens w JOIN users u USING (username) WHERE w.token_hash = ? AND w.expires_at > ?", tokenHash, now);
+    return r ? { username: r.username as string, role: r.role as Role } : null;
+  }
+  deleteWatchToken(tokenHash: string) { this.#run("DELETE FROM watch_tokens WHERE token_hash = ?", tokenHash); }
+  /** Keeps 30 days. */
+  insertAlertLog(a: Omit<AlertLogEntry, "id" | "at"> & { at: number }): AlertLogEntry {
+    this.#run("DELETE FROM alert_log WHERE at < ?", a.at - 30 * 86_400_000);
+    const id = Number(this.#run("INSERT INTO alert_log (at, kind, level, title, body) VALUES (?, ?, ?, ?, ?)", a.at, a.kind, a.level, a.title, a.body).lastInsertRowid);
+    return { ...a, id, at: iso(a.at) };
+  }
+  alertLogAfter(afterId: number, limit: number): AlertLogEntry[] {
+    return this.#all("SELECT * FROM alert_log WHERE id > ? ORDER BY id LIMIT ?", afterId, limit).map((r) => ({
+      id: Number(r.id), at: iso(Number(r.at)), kind: r.kind as string, level: r.level as "alert" | "ok", title: r.title as string, body: r.body as string,
+    }));
+  }
+  lastAlertLogId(): number { return Number(this.#get("SELECT coalesce(max(id), 0) n FROM alert_log")!.n); }
 
   insertAudit(a: { at: number; username: string | null; action: string; result: "OK" | "DENIED"; detail?: string | null; ip?: string | null }) {
     this.#run("INSERT INTO audit_log (at, username, action, result, detail, ip) VALUES (?, ?, ?, ?, ?, ?)", a.at, a.username, a.action, a.result, a.detail ?? null, a.ip ?? null);
