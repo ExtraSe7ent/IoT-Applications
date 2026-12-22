@@ -37,7 +37,7 @@ describe("the chart", () => {
 
 describe("the words", () => {
   it("covers every code the contract allows", () => {
-    const contract = readFileSync(join(import.meta.dirname, "../../Plan/CONTRACT.md"), "utf8");
+    const contract = readFileSync(join(import.meta.dirname, "../../plan/CONTRACT.md"), "utf8");
     const codes = (from: string, to: string) => [...contract.split(from)[1]!.split(to)[0]!.matchAll(/`([A-Z][A-Z0-9]+(?:_[A-Z0-9]+)*)`/g)].map((m) => m[1]!);
     const reasons = [...codes("| `reason` (when `REJECTED`) |", "The Node remembers"), ...codes("Decision reasons:", "or the Node"), "SPIKE", "OUT_OF_RANGE", "I2C_TIMEOUT", "SENSOR_ERROR"];
     expect(reasons.length).toBeGreaterThan(20);

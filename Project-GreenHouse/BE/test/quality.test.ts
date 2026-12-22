@@ -22,7 +22,7 @@ describe("quality", () => {
   it("accepts a real change once two samples agree", () => expect(labels([60, 60, 60, 75, 76])).toEqual(["GOOD", "GOOD", "GOOD", "SPIKE", "GOOD"]));
   it("never calls a constant value wrong", () => expect(new Set(labels(Array(500).fill(59)))).toEqual(new Set(["GOOD"])));
   it("gives no false alarm on the real recording (211 samples at 5 s, see loc-nhieu.md §3)", () => {
-    const csv = readFileSync(new URL("../../Plan/research/filter-study/old-db-readings.csv", import.meta.url), "utf8").trim().split("\n");
+    const csv = readFileSync(new URL("../../plan/research/filter-study/old-db-readings.csv", import.meta.url), "utf8").trim().split("\n");
     const cols = csv[0]!.trim().split(",");
     const rows = csv.slice(1).map((l) => Object.fromEntries(l.trim().split(",").map((v, i) => [cols[i]!, v])));
     const real = rows.filter((r) => r.boot_id === "79b3f79f" && r.period_s !== "").sort((a, b) => Number(a.ts_ms) - Number(b.ts_ms));

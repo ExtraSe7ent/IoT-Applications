@@ -14,8 +14,11 @@ Project-GreenHouse/schematic/TH03-de-bai_QQHXCo4.pdf
 Project-GreenHouse/schematic/TH02-de-bai_gGQxAzU.pdf
 Project-GreenHouse/schematic/TH01-de-bai_C7lkH6X.pdf
 Project-GreenHouse/CLAUDE.md
-# plan/: chỉ đưa lên kế hoạch kiểm tra, kết quả ca thử và dữ liệu nghiên cứu; bản nháp giữ riêng
+# plan/: chỉ đưa lên hợp đồng giao tiếp (test web đọc tệp này), kế hoạch kiểm tra, kết quả ca thử và dữ liệu nghiên cứu; bản nháp giữ riêng
 Project-GreenHouse/plan/*
 !Project-GreenHouse/plan/CONSTRAINTS.md
+!Project-GreenHouse/plan/CONTRACT.md
+!Project-GreenHouse/plan/GLOSSARY.md
+!Project-GreenHouse/plan/adr/
 !Project-GreenHouse/plan/ket-qua-ca-thu.md
 !Project-GreenHouse/plan/research/
